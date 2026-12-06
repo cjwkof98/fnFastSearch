@@ -1,0 +1,5 @@
+.temp/
+*.db
+*.db-*
+/fnsearch
+/fnsearch.exe
