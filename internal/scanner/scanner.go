@@ -18,7 +18,7 @@ import (
 const scanBatchSize = 2048
 
 // Scanner 启动全量与每日对账共用的遍历器。
-// v1 为单线程 WalkDir（SSD 上百万级约 10–30s）；目录并行池列为 v1.1，见 SPEC.md §8。
+// v0.0 为单线程 WalkDir（SSD 上百万级约 10–30s）；目录并行池列为 v0.1，见 SPEC.md §8。
 // 排除表与索引根均支持热更新（原子替换）；monitor 复用 Excluded 方法值，自动跟随。
 type Scanner struct {
 	roots   atomic.Pointer[[]string]
@@ -35,7 +35,7 @@ func New(roots, exclude []string) *Scanner {
 	return s
 }
 
-// SetRoots 原子替换索引根（设置保存时热生效，v1.5）。
+// SetRoots 原子替换索引根（设置保存时热生效，v0.5）。
 func (s *Scanner) SetRoots(roots []string) { s.roots.Store(&roots) }
 
 // Roots 当前索引根快照。
@@ -51,7 +51,7 @@ func (s *Scanner) SetExclude(list []string) { s.exclude.Store(&list) }
 //
 // 自身与各级祖先目录逐级判定：目录命中即整树排除（与 WalkDir SkipDir 语义一致）。
 // 实时事件的路径是文件自身；排除热更新后被保留 watch 的目录内事件，
-// 必须靠祖先判定拦截（v1.3 修复：仅查 basename 会漏掉子树内文件事件）。
+// 必须靠祖先判定拦截（v0.3 修复：仅查 basename 会漏掉子树内文件事件）。
 func (s *Scanner) Excluded(path string) bool {
 	list := *s.exclude.Load()
 	p := filepath.Clean(path)
@@ -97,7 +97,7 @@ func excludedOne(p string, list []string) bool {
 
 // Run 执行一次全量遍历，按批产出 OpUpsert 事件。
 // emit 返回 error 时中止；ctx 取消时干净停止。
-// 根之下的云盘/网络挂载点（按文件系统类型判定，v1.4.1）一律跳过，防网络 IO 拖垮扫描；
+// 根之下的云盘/网络挂载点（按文件系统类型判定，v0.4.1）一律跳过，防网络 IO 拖垮扫描；
 // btrfs 子卷（fnOS 用户目录，st_dev 与父卷不同）属本地盘，正常遍历。
 // Roots 为空时直接返回（未授权场景：不产出事件，也不报错）。
 func (s *Scanner) Run(ctx context.Context, emit func([]model.Change) error) error {

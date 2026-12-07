@@ -44,7 +44,7 @@ func (c Change) ToEntry() Entry {
 	return Entry{Path: c.Path, Name: c.Name, Parent: c.Parent, IsDir: c.IsDir, Size: c.Size, Mtime: c.Mtime}
 }
 
-// ---- 类型分类（v1.1 侧栏筛选） ----
+// ---- 类型分类（v0.1 侧栏筛选） ----
 //
 // Kind 取值：dir / doc / img / vid / aud / arc / oth。
 // 落库（entries.kind）与 API 展示共用此函数，保证口径一致。

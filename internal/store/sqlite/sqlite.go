@@ -1,4 +1,4 @@
-// Package sqlite 是 store.Store 的 v1 实现：SQLite + FTS5 trigram。
+// Package sqlite 是 store.Store 的 v0.0 实现：SQLite + FTS5 trigram。
 // 结构见同目录 schema.sql。替换索引引擎时只需实现 internal/store 接口另起包。
 package sqlite
 
@@ -66,11 +66,11 @@ func (s *SQLite) Open(path string) error {
 		db.Close()
 		return err
 	}
-	if err := s.migrateKind(db); err != nil { // v1.1：老库补 kind 列并回填
+	if err := s.migrateKind(db); err != nil { // v0.1：老库补 kind 列并回填
 		db.Close()
 		return err
 	}
-	compacted, err := s.migrateCompact(db) // v1.6：去 parent 冗余 + 换外部内容 FTS
+	compacted, err := s.migrateCompact(db) // v0.6：去 parent 冗余 + 换外部内容 FTS
 	if err != nil {
 		db.Close()
 		return err
@@ -209,7 +209,7 @@ func (s *SQLite) Apply(batch []model.Change) error {
 
 // upsertEntry 先查旧行：不存在则 INSERT entries + INSERT fts；存在则仅更新变化字段，
 // 完全相同直接返回（避免每次重启的启动全量重写全库），仅当 name 真变了才摘旧插新。
-// v1.6：fts 是外部内容表（content=entries），同步手工维护而非触发器——
+// v0.6：fts 是外部内容表（content=entries），同步手工维护而非触发器——
 // 20 万行 A/B 实测触发器 7.2k 行/秒、手工 49k 行/秒，纯 Go 驱动下触发器开销约 6 倍。
 // 外部内容表删除必须用 INSERT INTO fts(fts,rowid,name) VALUES('delete',?,?) 并带原索引值。
 func (w *txWriter) upsertEntry(e model.Entry) error {
@@ -485,7 +485,7 @@ func scanEntry(rs *sql.Rows) (model.Entry, error) {
 		return e, err
 	}
 	e.IsDir = d != 0
-	e.Parent = filepath.Dir(e.Path) // v1.6：parent 不入库，由 path 派生
+	e.Parent = filepath.Dir(e.Path) // v0.6：parent 不入库，由 path 派生
 	return e, nil
 }
 
@@ -542,7 +542,7 @@ func orderFor(so query.Sort) string {
 	}
 }
 
-// ---- 侧栏 Facets 计数（v1.1） ----
+// ---- 侧栏 Facets 计数（v0.1） ----
 
 // Facets：Kinds 在「基条件 + 时间窗 mt」上分组，Times 在「基条件 + 类型 kind」上分组，
 // 各组均不含自身维度的当前选择（Listary 语义：切组内选项时其余选项计数仍可见）。
@@ -681,7 +681,7 @@ func (s *SQLite) buildConds(q *query.Query, kind, mt string, now time.Time) *con
 				b.add(neg(n.Negate, "e.name LIKE ? ESCAPE '\\'"), "%"+escLike(n.Text)+"%")
 			}
 		case query.KindPath:
-			// v1.6：fts 只索引 name，path 子串一律 LIKE 全扫（语义不变，代价是变慢）
+			// v0.6：fts 只索引 name，path 子串一律 LIKE 全扫（语义不变，代价是变慢）
 			b.add(neg(n.Negate, "e.path LIKE ? ESCAPE '\\'"), "%"+escLike(n.Text)+"%")
 		case query.KindExt:
 			var ors []string
@@ -753,7 +753,7 @@ func fromWhere(b *condBuilder) (from, where string, whereArgs []any) {
 	return from, where, whereArgs
 }
 
-// parentCond v1.6：parent 列已去除，用「path 前缀范围扫 + 直接子级过滤」等价实现。
+// parentCond v0.6：parent 列已去除，用「path 前缀范围扫 + 直接子级过滤」等价实现。
 // 范围 [prefix, upper) 能命中 path 唯一索引；不用 LIKE 前缀是因为默认 LIKE 对 ASCII
 // 大小写不敏感，无法走索引。upper = prefix 末字节 +1（'/'→'0'、'\'→']'）。
 // 直接子级 = prefix 之后的剩余部分不含分隔符。length/substr 全部在 SQL 内按字符算，
@@ -796,7 +796,7 @@ func mtCond(mt string, now time.Time) (string, []any) {
 	return "", nil
 }
 
-// migrateKind v1.1 迁移：老库给 entries 补 kind 列并回填（新库由 schema.sql 直接建）。
+// migrateKind v0.1 迁移：老库给 entries 补 kind 列并回填（新库由 schema.sql 直接建）。
 // 必须在 schemaSQL 之前执行——老库无 kind 列时 idx_entries_kind 会建失败。
 func (s *SQLite) migrateKind(db *sql.DB) error {
 	var tbl int
@@ -872,7 +872,7 @@ func (s *SQLite) migrateKind(db *sql.DB) error {
 	return tx.Commit()
 }
 
-// migrateCompact v1.6 迁移：老库去掉 parent 列/索引，并把自包含 FTS(name,path)
+// migrateCompact v0.6 迁移：老库去掉 parent 列/索引，并把自包含 FTS(name,path)
 // 换成外部内容 FTS(name)。返回是否发生结构变更，调用方据此 rebuild + VACUUM。
 // 必须在 schemaSQL 之前执行：老 fts 带 path 列，与新结构不兼容。
 func (s *SQLite) migrateCompact(db *sql.DB) (bool, error) {

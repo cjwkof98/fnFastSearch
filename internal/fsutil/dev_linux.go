@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package fsutil 设备号工具：DevOf/InfoDev 提取 st_dev，供 RemoteFS 按 dev 缓存
-// 文件系统类型（见 remote.go）。v1.4.1 起不再以 st_dev 变化判定挂载点——
+// 文件系统类型（见 remote.go）。v0.4.1 起不再以 st_dev 变化判定挂载点——
 // btrfs 子卷的 st_dev 与父卷不同但同属本地盘，旧判据会误杀 fnOS 用户目录。
 package fsutil
 

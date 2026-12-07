@@ -17,7 +17,7 @@ func mkdir(t *testing.T, p string) {
 
 // TestDeriveFnOSRoots 用户目录选取：vol* 卷下数字开头目录入选；
 // @ 系统目录、非 vol 卷、文件不入选。
-// v1.4.1 回归：本地目录（含 btrfs 子卷形态命名）不得因设备号差异被跳过。
+// v0.4.1 回归：本地目录（含 btrfs 子卷形态命名）不得因设备号差异被跳过。
 func TestDeriveFnOSRoots(t *testing.T) {
 	base := t.TempDir()
 	mkdir(t, filepath.Join(base, "vol1", "1000"))
@@ -46,7 +46,7 @@ func TestDeriveFnOSRoots(t *testing.T) {
 	}
 }
 
-// TestFromArgsAutoEmptyNotFatal v1.4.1 核心回归：auto 推导为空不再返回 error，
+// TestFromArgsAutoEmptyNotFatal v0.4.1 核心回归：auto 推导为空不再返回 error，
 // 服务可启动（前端引导授权）。用空授权 + 无 vol* 的临时 base 无法注入，
 // 故仅断言「auto 不报错」这一行为契约（推导结果依机器环境而定）。
 func TestFromArgsAutoEmptyNotFatal(t *testing.T) {

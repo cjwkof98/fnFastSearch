@@ -1,13 +1,14 @@
 // fnsearch：飞牛 fnOS 文件名秒搜工具（行为规格源自 FSearch，代码从零实现）。
 // 数据流向：扫描/监听/对账 → chan Change → apply worker → SQLite；
 // 查询：TCP / unix socket → /api/search → query.Parse → Store.Search。
-// v1.3：运行时设置（SQLite meta）+ 四档调度 + 排除热更新 + 进度接口。
-// v1.4：性能监控按需采样（/api/metrics）+ 查询耗时 tookMs + 扫描入口合并。
-// v1.4.1：挂载点判定改按文件系统类型（修复 btrfs 子卷误判）；空 roots 不致命退出。
-// v1.4.2：启用 fnOS 统一网关（unix socket），修复 HTTPS 桌面下端口型 iframe 混合内容白屏。
-// v1.5：索引目录进设置（默认预填、可增删、保存热生效）。
-// v1.6：外部内容 FTS + 去 parent 冗余，索引库紧凑化。
-// v1.7：trigram 前置收敛、固定连接顺序、批量预编译与分页去重复计数。
+// v0.3：运行时设置（SQLite meta）+ 四档调度 + 排除热更新 + 进度接口。
+// v0.4：性能监控按需采样（/api/metrics）+ 查询耗时 tookMs + 扫描入口合并。
+// v0.4.1：挂载点判定改按文件系统类型（修复 btrfs 子卷误判）；空 roots 不致命退出。
+// v0.4.2：启用 fnOS 统一网关（unix socket），修复 HTTPS 桌面下端口型 iframe 混合内容白屏。
+// v0.5：索引目录进设置（默认预填、可增删、保存热生效）。
+// v0.6：外部内容 FTS + 去 parent 冗余，索引库紧凑化。
+// v0.7：trigram 前置收敛、固定连接顺序、批量预编译与分页去重复计数。
+// v0.7.1：修复未授权首启固化空目录，授权后可自动回填。
 package main
 
 import (
@@ -25,8 +26,8 @@ import (
 
 	"fnsearch/internal/api"
 	"fnsearch/internal/config"
-	"fnsearch/internal/model"
 	"fnsearch/internal/metrics"
+	"fnsearch/internal/model"
 	"fnsearch/internal/monitor"
 	"fnsearch/internal/progress"
 	"fnsearch/internal/reconcile"
@@ -49,6 +50,8 @@ func main() {
 		log.Fatalf("打开索引库失败: %v", err)
 	}
 
+	files, dirs, _ := st.Count()
+
 	// 运行时设置：库中已有则沿用；首次启动由命令行推导初始值并落库。
 	set0, found := settings.Load(st)
 	if !found {
@@ -57,20 +60,19 @@ func main() {
 			log.Fatalf("初始设置落库失败: %v", err)
 		}
 		log.Printf("[settings] 首次启动，初始设置已落库（调度 %s，索引目录 %d 个）", settings.Summary(set0.Sched), len(set0.Roots))
-	} else if set0.Roots == nil {
-		// 旧版本库无 roots 字段：用本次启动推导/授权目录回填（v1.5 迁移）
+	} else if settings.ShouldBackfillRoots(set0, cfg.Roots, files+dirs) {
+		// 旧库迁移及未授权首启补救：检测到授权目录后自动回填；用户主动清空不覆盖。
 		set0.Roots = settings.NormalizeRoots(cfg.Roots)
 		if err := settings.Save(st, set0); err != nil {
 			log.Fatalf("索引目录迁移落库失败: %v", err)
 		}
-		log.Printf("[settings] 旧库迁移：索引目录已预填 %d 个（可在设置中修改）", len(set0.Roots))
+		log.Printf("[settings] 检测到授权目录，索引目录已自动回填 %d 个（可在设置中修改）", len(set0.Roots))
 	}
-	// 索引根以设置为准（命令行仅作首次预填）；用户可在设置「索引目录」页增删
+	// 索引根以设置为准（命令行仅作首次预填/授权回填）；用户可在设置「索引目录」页增删
 	effRoots := set0.Roots
 	var current atomic.Pointer[settings.Settings]
 	current.Store(&set0)
 
-	files, dirs, _ := st.Count()
 	log.Printf("启动：库=%s 根=%v 排除=%v｜当前索引 %d 文件 / %d 目录｜调度 %s",
 		cfg.DB, effRoots, settings.MergeExclude(set0.Exclude), files, dirs, settings.Summary(set0.Sched))
 
@@ -164,11 +166,13 @@ func main() {
 			return err
 		}
 		old := current.Load()
+		rootsChanged := !sameStrings(old.Roots, ns.Roots)
+		// 只有实际修改目录列表才视为用户主动设置；保存其他设置不应锁死空目录回填。
+		ns.RootsUserSet = old.RootsUserSet || rootsChanged
 		if err := settings.Save(st, ns); err != nil {
 			return err
 		}
 		current.Store(&ns)
-		rootsChanged := !sameStrings(old.Roots, ns.Roots)
 		if rootsChanged {
 			sc.SetRoots(ns.Roots)
 			mon.SetRoots(ns.Roots)

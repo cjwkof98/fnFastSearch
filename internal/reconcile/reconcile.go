@@ -17,7 +17,7 @@ import (
 var ErrBusy = errors.New("已有扫描进行中")
 
 // ErrNoRoots 无可索引目录（fnOS 未授权且推导为空）。此时必须跳过 diff：
-// 空扫描结果会把 Store.Reconcile 的「删陈旧」变成清空全部索引（v1.4.1）。
+// 空扫描结果会把 Store.Reconcile 的「删陈旧」变成清空全部索引（v0.4.1）。
 var ErrNoRoots = errors.New("未找到可索引目录：请先在 fnOS 应用设置中授权目录，授权后应用会自动重启并开始索引")
 
 // Loop 全量扫描（diff 对账）调度与执行入口。

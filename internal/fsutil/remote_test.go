@@ -7,7 +7,7 @@ import (
 )
 
 // TestIsRemoteType magic 分类表：本地放行、远端拦截。
-// v1.4.1 核心回归：btrfs（fnOS 用户目录子卷）必须判为本地。
+// v0.4.1 核心回归：btrfs（fnOS 用户目录子卷）必须判为本地。
 func TestIsRemoteType(t *testing.T) {
 	local := []struct {
 		name string

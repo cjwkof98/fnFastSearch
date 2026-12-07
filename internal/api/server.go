@@ -45,8 +45,8 @@ type Server struct {
 	SaveSettings func(settings.Settings) error // 校验+落库+热生效
 	Scan         func(mode string) error       // 触发全量 diff（reconcile.ErrBusy=409）
 	Watches      func() int                    // monitor watch 目录数
-	Roots        func() []string               // 当前索引根（设置热更新；0 个=前端引导，v1.5）
-	Metrics      *metrics.Sampler              // 按需资源采样（v1.4，仅性能页打开期间运行）
+	Roots        func() []string               // 当前索引根（设置热更新；0 个=前端引导，v0.5）
+	Metrics      *metrics.Sampler              // 按需资源采样（v0.4，仅性能页打开期间运行）
 }
 
 func (s *Server) Handler() http.Handler {
@@ -135,7 +135,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// tookMs：服务端解析+SQL+排序分页耗时（不含网络与渲染），v1.4 查询耗时显示
+	// tookMs：服务端解析+SQL+排序分页耗时（不含网络与渲染），v0.4 查询耗时显示
 	tookMs := math.Round(float64(time.Since(start).Microseconds())/100) / 10
 	writeJSON(w, map[string]any{
 		"total":  res.Total,
@@ -178,11 +178,11 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		"lastReconcile": lastReconcile,
 		"lastIndexAt":   lastIndexAt,
 		"uptimeSeconds": int(time.Since(s.Started).Seconds()),
-		"roots":         s.rootCount(), // v1.4.1：0=未配置，主页横幅引导
+		"roots":         s.rootCount(), // v0.4.1：0=未配置，主页横幅引导
 	})
 }
 
-// ---- 设置 / 进度 / 手动扫描（v1.3） ----
+// ---- 设置 / 进度 / 手动扫描（v0.3） ----
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.Settings())
@@ -251,9 +251,9 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	mode := r.URL.Query().Get("mode")
-	// v1.4 起「全量扫描」与「对账」合并为同一入口（执行逻辑本就相同）
+	// v0.4 起「全量扫描」与「对账」合并为同一入口（执行逻辑本就相同）
 	if mode != "reconcile" {
-		http.Error(w, "mode 需为 reconcile（v1.4 起全量扫描与对账已合并）", http.StatusBadRequest)
+		http.Error(w, "mode 需为 reconcile（v0.4 起全量扫描与对账已合并）", http.StatusBadRequest)
 		return
 	}
 	if err := s.Scan("manual-reconcile"); err != nil {
@@ -272,7 +272,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// ---- 索引目录（v1.5） ----
+// ---- 索引目录（v0.5） ----
 
 func (s *Server) rootCount() int {
 	if s.Roots == nil {
@@ -321,7 +321,7 @@ func (s *Server) handleRoots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"roots": items, "candidates": cands})
 }
 
-// ---- 性能监控（v1.4，按需采样） ----
+// ---- 性能监控（v0.4，按需采样） ----
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.Metrics == nil {

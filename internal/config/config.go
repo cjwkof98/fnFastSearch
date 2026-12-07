@@ -58,7 +58,7 @@ func FromArgs(args []string) (*Config, error) {
 		c.Roots = splitList(*roots)
 	}
 	if len(c.Roots) == 0 {
-		// v1.4.1：不再致命退出——服务照常启动（可安装可打开），
+		// v0.4.1：不再致命退出——服务照常启动（可安装可打开），
 		// 前端展示「待授权目录」引导；对账在空 roots 时跳过 diff，不会清空已有索引。
 		log.Printf("[roots] 警告：未找到可索引目录（fnOS 未授权且自动推导为空）；请在应用设置中授权目录后重启，或用 -roots 显式指定")
 	}
@@ -117,7 +117,7 @@ func AuthorizedRoots() []string {
 // DeriveFnOSRoots 探测 fnOS 用户空间：
 // base 下所有 vol* 挂载卷中，名字以数字开头的子目录（如 /vol1/1000、
 // /vol02/1000-1-xxx）即各用户/团队目录；@ 开头的系统目录天然不入选。
-// 云盘/网络挂载按文件系统类型排除（v1.4.1：fnOS 用户目录是 btrfs 子卷，
+// 云盘/网络挂载按文件系统类型排除（v0.4.1：fnOS 用户目录是 btrfs 子卷，
 // st_dev 与父卷不同但同属本地盘，旧 dev 比较会误杀全部用户目录）。
 func DeriveFnOSRoots(base string) []string {
 	var roots []string

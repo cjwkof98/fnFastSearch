@@ -51,6 +51,13 @@ foreach ($a in $targets) {
   if ($LASTEXITCODE -ne 0) { throw "go build 失败（$a）" }
   Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 
+  # Git Windows 检出可能把 shell 脚本转成 CRLF；fnOS 生命周期脚本必须 LF + UTF-8 无 BOM。
+  Get-ChildItem (Join-Path $stage 'cmd') -File | ForEach-Object {
+    $text = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8)
+    $text = $text.Replace("`r`n", "`n").Replace("`r", "`n")
+    [IO.File]::WriteAllText($_.FullName, $text, (New-Object Text.UTF8Encoding $false))
+  }
+
   Write-Host "[$label] fnpack build --nosign ..."
   Push-Location $stage
   try {

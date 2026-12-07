@@ -104,7 +104,7 @@ func TestExcludedPrefixSemantics(t *testing.T) {
 }
 
 func TestExcludedAncestorSemantics(t *testing.T) {
-	// v1.3 回归：名称规则命中祖先目录时，子树内文件（实时事件路径）同样必须被排除。
+	// v0.3 回归：名称规则命中祖先目录时，子树内文件（实时事件路径）同样必须被排除。
 	// 场景：排除热更新后旧 watch 保留，目录内文件事件的 basename 不等于规则名。
 	sc := scanner.New([]string{filepath.Join(string(filepath.Separator), "vol1", "1000")}, []string{"skipme"})
 	root := filepath.Join(string(filepath.Separator), "vol1", "1000")
@@ -148,7 +148,7 @@ func TestSetExcludeHotSwap(t *testing.T) {
 	}
 }
 
-// TestRunEmptyRoots v1.4.1：未授权（roots 为空）时 Run 干净返回，不产出事件、不报错。
+// TestRunEmptyRoots v0.4.1：未授权（roots 为空）时 Run 干净返回，不产出事件、不报错。
 func TestRunEmptyRoots(t *testing.T) {
 	sc := scanner.New(nil, nil)
 	n := 0
@@ -164,7 +164,7 @@ func TestRunEmptyRoots(t *testing.T) {
 	}
 }
 
-// TestSetRootsHotSwap v1.5：索引根热替换后，下一次扫描只走新根。
+// TestSetRootsHotSwap v0.5：索引根热替换后，下一次扫描只走新根。
 func TestSetRootsHotSwap(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	mustWrite(t, filepath.Join(a, "ina.txt"), 1)

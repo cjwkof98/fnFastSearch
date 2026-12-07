@@ -163,8 +163,8 @@ func TestParseUnknownKeyAsTerm(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	bad := []string{
-		"a OR b",      // OR v1.1
-		"(",           // 分组 v1.1
+		"a OR b",      // OR v0.1
+		"(",           // 分组 v0.1
 		`"unclosed`,   // 引号未闭合
 		"size:",       // 缺参数
 		"size:abc",    // 单位无法识别
@@ -173,7 +173,7 @@ func TestParseErrors(t *testing.T) {
 		"dm:",         // 缺参数
 		"ext:",        // 缺参数
 		`regex:(`,     // 正则编译失败
-		"case:foo",    // 修饰符 v1.1
+		"case:foo",    // 修饰符 v0.1
 		`bad\`,        // 结尾裸反斜杠
 	}
 	for _, s := range bad {

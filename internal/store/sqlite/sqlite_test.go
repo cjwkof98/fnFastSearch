@@ -390,8 +390,8 @@ func TestKindFilterAndFacets(t *testing.T) {
 	}
 }
 
-func TestKindMigrationFromV10(t *testing.T) {
-	// 模拟 v1.0 老库（无 kind 列）：建旧表 → 原生 INSERT → 重新 Open 应补列回填
+func TestKindMigrationFromV00(t *testing.T) {
+	// 模拟 v0.0 老库（无 kind 列）：建旧表 → 原生 INSERT → 重新 Open 应补列回填
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "old.db")
 	s0 := sqlite.New()
@@ -399,7 +399,7 @@ func TestKindMigrationFromV10(t *testing.T) {
 		t.Fatal(err)
 	}
 	fail := func(err error) { _ = s0.Close(); t.Fatal(err) }
-	// drop 重建旧结构（无 kind，模拟 v1.0 的 entries）
+	// drop 重建旧结构（无 kind，模拟 v0.0 的 entries）
 	if _, err := s0.RawExec("DROP TABLE entries"); err != nil {
 		fail(err)
 	}
@@ -445,10 +445,10 @@ func TestKindMigrationFromV10(t *testing.T) {
 	}
 }
 
-// TestCompactMigrationFromV15 还原真实 v1.5 老库（entries 带 parent + 自包含 fts(name,path)），
+// TestCompactMigrationFromV05 还原真实 v0.5 老库（entries 带 parent + 自包含 fts(name,path)），
 // 重新 Open 应自动紧凑化：去 parent 列、换外部内容 FTS、数据与检索语义不丢。
-func TestCompactMigrationFromV15(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "v15.db")
+func TestCompactMigrationFromV05(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "v05.db")
 	s0 := sqlite.New()
 	if err := s0.Open(dbPath); err != nil {
 		t.Fatal(err)

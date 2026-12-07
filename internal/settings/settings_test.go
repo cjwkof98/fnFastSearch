@@ -166,7 +166,7 @@ func TestRootsValidate(t *testing.T) {
 	}
 }
 
-// TestRootsMigrationSemantics v1.5 迁移：旧库 JSON 无 roots 键 → Load 后 Roots==nil
+// TestRootsMigrationSemantics v0.5 迁移：旧库 JSON 无 roots 键 → Load 后 Roots==nil
 // （main 据此回填启动推导值）；用户主动清空 → 非 nil 空切片（不回填）。
 func TestRootsMigrationSemantics(t *testing.T) {
 	st := sqlitestore.New()
@@ -200,15 +200,95 @@ func TestRootsMigrationSemantics(t *testing.T) {
 		t.Fatalf("无 roots 键应解为 nil（触发回填）: %v", got.Roots)
 	}
 
-	// 用户主动清空：roots:[] → 非 nil 空切片
+	// 用户主动清空：roots:[] + roots_user_set:true → 非 nil 空切片且保留用户标记
 	s := Default()
 	s.Roots = []string{}
+	s.RootsUserSet = true
 	if err := Save(st, s); err != nil {
 		t.Fatal(err)
 	}
 	got, found = Load(st)
-	if !found || got.Roots == nil || len(got.Roots) != 0 {
-		t.Fatalf("主动清空应为非 nil 空切片: found=%v roots=%v", found, got.Roots)
+	if !found || got.Roots == nil || len(got.Roots) != 0 || !got.RootsUserSet {
+		t.Fatalf("主动清空应保留空切片和用户标记: found=%v roots=%v userSet=%v", found, got.Roots, got.RootsUserSet)
+	}
+}
+
+func TestUnauthorizedFirstRunThenAuthorizedBackfill(t *testing.T) {
+	st := sqlitestore.New()
+	if err := st.Open(filepath.Join(t.TempDir(), "t.db")); err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// 第一次启动没有任何授权目录：落库后必须仍是未初始化状态。
+	initial := InitialFromConfig("04:30", nil, nil)
+	if err := Save(st, initial); err != nil {
+		t.Fatal(err)
+	}
+	got, found := Load(st)
+	if !found || got.Roots != nil {
+		t.Fatalf("未授权首启不应固化空列表: found=%v roots=%v", found, got.Roots)
+	}
+
+	// 授权后的重启：空库检测到授权目录，执行与 main 相同的回填与保存。
+	authorized := []string{filepath.Join(t.TempDir(), "authorized")}
+	if !ShouldBackfillRoots(got, authorized, 0) {
+		t.Fatal("授权后应触发目录回填")
+	}
+	got.Roots = NormalizeRoots(authorized)
+	if err := Save(st, got); err != nil {
+		t.Fatal(err)
+	}
+	got, found = Load(st)
+	if !found || len(got.Roots) != 1 || got.Roots[0] != authorized[0] {
+		t.Fatalf("授权目录未正确回填: found=%v roots=%v", found, got.Roots)
+	}
+	if ShouldBackfillRoots(got, authorized, 0) {
+		t.Fatal("已有目录不应重复回填")
+	}
+}
+
+func TestInitialFromConfigEmptyRootsRemainsUninitialized(t *testing.T) {
+	s := InitialFromConfig("04:30", nil, nil)
+	if s.Roots != nil {
+		t.Fatalf("未授权首启应保留 nil 以便授权后回填，实际=%v", s.Roots)
+	}
+	if s.RootsUserSet {
+		t.Fatal("初始设置不应标记为用户主动修改")
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	s = InitialFromConfig("04:30", nil, []string{root})
+	if len(s.Roots) != 1 || s.Roots[0] != root {
+		t.Fatalf("已授权首启应预填目录，实际=%v", s.Roots)
+	}
+}
+
+func TestShouldBackfillRoots(t *testing.T) {
+	detected := []string{filepath.Join(t.TempDir(), "authorized")}
+	tests := []struct {
+		name    string
+		roots   []string
+		userSet bool
+		indexed int64
+		auto    []string
+		want    bool
+	}{
+		{name: "旧库缺字段", roots: nil, indexed: 10, auto: detected, want: true},
+		{name: "未授权首启的空库", roots: []string{}, auto: detected, want: true},
+		{name: "已有索引不清空用户选择", roots: []string{}, indexed: 1, auto: detected, want: false},
+		{name: "用户主动清空", roots: []string{}, userSet: true, auto: detected, want: false},
+		{name: "已有目录", roots: detected, auto: detected, want: false},
+		{name: "仍无授权目录", roots: nil, auto: nil, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := Default()
+			s.Roots = tt.roots
+			s.RootsUserSet = tt.userSet
+			if got := ShouldBackfillRoots(s, tt.auto, tt.indexed); got != tt.want {
+				t.Fatalf("ShouldBackfillRoots=%v，期望 %v", got, tt.want)
+			}
+		})
 	}
 }
 

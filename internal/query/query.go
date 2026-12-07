@@ -59,7 +59,7 @@ func SortFrom(s string) (Sort, bool) {
 	return v, ok
 }
 
-// Node 单个条件节点。v1 各节点之间为 AND。
+// Node 单个条件节点。v0.0 各节点之间为 AND。
 type Node struct {
 	Kind   Kind
 	Negate bool
@@ -94,14 +94,14 @@ type Query struct {
 	// 零值 false 保持 Store.Search 与既有 API 的默认行为不变。
 	SkipTotal bool
 
-	// UI 侧栏筛选（v1.1，API 层填充；空为零条件）：
+	// UI 侧栏筛选（v0.1，API 层填充；空为零条件）：
 	// Kind: ""/dir/doc/img/vid/aud/arc/oth；
 	// MT:   ""/today/7d/30d/older（修改时间窗口，older = 30 天前）。
 	Kind string
 	MT   string
 }
 
-// Parse 解析 FSearch 语法 v1 子集（核实自官方 wiki 2026-04 版）。
+// Parse 解析 FSearch 语法 v0.0 子集（核实自官方 wiki 2026-04 版）。
 // 支持：空格 AND、! 取反、* ? 通配、"…" 整词、file:/folder:/path:/parent:/regex:/ext:/size:/dm:。
 // 查询为空时返回零条件 Query（匹配所有条目）。
 func Parse(s string) (*Query, error) {
@@ -115,7 +115,7 @@ func Parse(s string) (*Query, error) {
 		case "AND", "&&":
 			continue
 		case "OR", "||", "(", ")":
-			return nil, fmt.Errorf("OR/分组组合在 v1.1 提供：%q", t)
+			return nil, fmt.Errorf("OR/分组组合在 v0.1 提供：%q", t)
 		}
 		neg := strings.HasPrefix(t, "!")
 		if neg {
@@ -158,7 +158,7 @@ func Parse(s string) (*Query, error) {
 				return nil, fmt.Errorf("regex: %w", cerr)
 			}
 			if neg {
-				return nil, fmt.Errorf("!regex 取反在 v1.1 提供")
+				return nil, fmt.Errorf("!regex 取反在 v0.1 提供")
 			}
 			q.Nodes = append(q.Nodes, Node{Kind: KindRegex, Text: val})
 		case "ext":
@@ -181,7 +181,7 @@ func Parse(s string) (*Query, error) {
 			n.Negate = neg
 			q.Nodes = append(q.Nodes, n)
 		case "case", "nocase", "exact", "nopath", "noregex":
-			return nil, fmt.Errorf("修饰符 %s: 在 v1.1 提供", key)
+			return nil, fmt.Errorf("修饰符 %s: 在 v0.1 提供", key)
 		default:
 			// 键未识别（如 http://xxx）或普通词：整词处理
 			q.Nodes = append(q.Nodes, Node{Kind: KindTerm, Negate: neg, Text: t})
@@ -362,7 +362,7 @@ func dateTime(v string, now time.Time) (time.Time, int, error) {
 			return t, l.gran, nil
 		}
 	}
-	return time.Time{}, 0, fmt.Errorf("无法识别日期：%q（last-N 时间段在 v1.1 提供）", v)
+	return time.Time{}, 0, fmt.Errorf("无法识别日期：%q（last-N 时间段在 v0.1 提供）", v)
 }
 
 func startOfDay(t time.Time) time.Time {

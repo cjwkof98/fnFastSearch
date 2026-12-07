@@ -75,7 +75,7 @@ body{
 .searchbtn svg{width:15px;height:15px}
 
 .hint{margin-top:7px;font-size:12px;color:var(--dim);height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* v1.4.1：未授权目录引导（/api/progress roots=0 时显示） */
+/* v0.4.1：未授权目录引导（/api/progress roots=0 时显示） */
 .noroots{display:none;margin:8px 14px 0;padding:9px 12px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;font-size:12.5px;line-height:1.6;flex:none}
 .noroots.show{display:block}
 .noroots b{color:#b45309}
@@ -165,12 +165,12 @@ body{
 .status b{color:var(--txt);font-weight:600}
 .status .spacer{flex:1}
 .kbd{font-size:11px;color:var(--dim);background:#fff;border:1px solid #dfe5ee;border-radius:4px;padding:1px 5px}
-/* 查询耗时（v1.4）：服务端 tookMs，>200ms 琥珀、>1s 红 */
+/* 查询耗时（v0.4）：服务端 tookMs，>200ms 琥珀、>1s 红 */
 .took{color:var(--ok);font-weight:700}
 .took.warn{color:var(--warn)}
 .took.slow{color:var(--danger)}
 
-/* ====== 设置弹窗（v1.3） ====== */
+/* ====== 设置弹窗（v0.3） ====== */
 .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:50}
 .mask.show{display:flex}
 .modal{width:860px;max-width:calc(100vw - 32px);height:600px;max-height:calc(100vh - 48px);background:#fff;border-radius:12px;box-shadow:0 20px 60px rgba(15,23,42,.3);display:flex;flex-direction:column;overflow:hidden}
@@ -258,7 +258,7 @@ h4.sec:first-of-type{margin-top:0}
 .exrow .del{border:none;background:none;cursor:pointer;color:#c3ccd9;font-size:14px;width:24px;height:24px;border-radius:5px}
 .exrow .del:hover{color:#dc2626;background:#fef2f2}
 .exempty{font-size:12.5px;color:var(--dim);padding:10px 2px}
-/* v1.5：索引目录候选一键添加 */
+/* v0.5：索引目录候选一键添加 */
 .rootcand{cursor:pointer;font-family:Consolas,"Microsoft YaHei",monospace}
 .rootcand:hover{border-color:var(--accent);color:var(--accent);background:#f0f5ff}
 .statgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
@@ -269,7 +269,7 @@ h4.sec:first-of-type{margin-top:0}
 .scard .v.warn{color:var(--warn)}
 .scard .v.danger{color:var(--danger)}
 .scard .s{font-size:11px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* ====== 性能监控（v1.4） ====== */
+/* ====== 性能监控（v0.4） ====== */
 .perfctl{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 .perfctl .lb{font-size:12.5px;color:var(--sub)}
 .perfctl .seg button{height:28px;padding:0 12px;font-size:12px}
@@ -423,7 +423,7 @@ h4.sec:first-of-type{margin-top:0}
   <div class="top">
     <div class="logo">S</div>
     <b>fnFastSearch 文件秒搜</b>
-    <span class="ver" id="ver">v1.7.0</span>
+    <span class="ver" id="ver">v0.7.1</span>
     <div class="spacer"></div>
     <div class="iconwrap">
       <button class="iconbtn" id="setbtn" title="设置">
@@ -457,7 +457,7 @@ h4.sec:first-of-type{margin-top:0}
     </div>
   </div>
 
-  <!-- v1.4.1：未授权目录引导（roots=0 时由 renderProgress 显示） -->
+  <!-- v0.4.1：未授权目录引导（roots=0 时由 renderProgress 显示） -->
   <div class="noroots" id="noroots">
     <b>未找到可索引目录</b>：请在 fnOS 应用设置中为本应用授权要索引的文件夹（数据访问授权），授权后应用会自动重启并开始索引；也可联系管理员用 -roots 参数显式指定目录。
   </div>
@@ -515,7 +515,7 @@ h4.sec:first-of-type{margin-top:0}
   </div>
 </div>
 
-<!-- ===== 设置弹窗（v1.3） ===== -->
+<!-- ===== 设置弹窗（v0.3） ===== -->
 <div class="mask" id="mask">
   <div class="modal">
     <div class="mhead">
@@ -644,7 +644,7 @@ h4.sec:first-of-type{margin-top:0}
             <tbody id="histBody"></tbody>
           </table>
           </div>
-          <div class="pnote">· 数据来自 /api/progress，本页打开时每秒轮询；百分比按已索引规模估算；历史保留最近 8 次（不跨重启）。<br>· v1.4 起「全量扫描」与「对账」已合并为一个入口（二者执行逻辑本来相同），与定时到点走同一条对账流程。</div>
+          <div class="pnote">· 数据来自 /api/progress，本页打开时每秒轮询；百分比按已索引规模估算；历史保留最近 8 次（不跨重启）。<br>· v0.4 起「全量扫描」与「对账」已合并为一个入口（二者执行逻辑本来相同），与定时到点走同一条对账流程。</div>
         </div>
 
         <div class="pane" id="pane-perf">
@@ -802,7 +802,7 @@ async function loadStats(){
     const r = await fetch("api/stats");
     const j = await r.json();
     $("ver").title = "";
-    $("noroots").classList.toggle("show", j.roots === 0); /* v1.4.1：未授权引导（主页 30s 轮询驱动） */
+    $("noroots").classList.toggle("show", j.roots === 0); /* v0.4.1：未授权引导（主页 30s 轮询驱动） */
     statsCache = `已索引 ${j.files.toLocaleString()} 文件 / ${j.dirs.toLocaleString()} 目录`;
     lastIndexAt = j.lastIndexAt || 0;
     renderLastIdx();
@@ -818,7 +818,7 @@ function renderLastIdx(){
   el.textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   el.title = `最近索引写入：${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${el.textContent}`;
 }
-/* 查询耗时（v1.4）：服务端 tookMs，不含网络与渲染 */
+/* 查询耗时（v0.4）：服务端 tookMs，不含网络与渲染 */
 function tookHTML(){
   if (lastTook < 0) return "";
   const cls = lastTook > 1000 ? " slow" : lastTook > 200 ? " warn" : "";
@@ -1124,7 +1124,7 @@ document.addEventListener("click", e => {
   if (!e.target.closest(".sortwrapm")) $("sortdrop").classList.remove("show");
 });
 
-/* ============ 设置弹窗（v1.3） ============ */
+/* ============ 设置弹窗（v0.3） ============ */
 const clone = o => JSON.parse(JSON.stringify(o));
 const fmtN = n => Number(n || 0).toLocaleString("zh-CN");
 /* 系统默认排除（与后端 config.DefaultExclude 一致，只读展示） */
@@ -1162,7 +1162,7 @@ function closeSettings(force){
   if (dirty && !force && !confirm("有未保存的修改，确定放弃吗？")) return;
   $("mask").classList.remove("show");
   stopProgPoll();
-  stopPerf(true);            // v1.4：关闭设置立即停止服务端采样
+  stopPerf(true);            // v0.4：关闭设置立即停止服务端采样
   draft = null; dirty = false;
 }
 $("mclose").onclick = () => closeSettings();
@@ -1379,7 +1379,7 @@ $("pane-exclude").addEventListener("click", e => {
   draft.exclude.splice(i, 1); markDirty(); renderExclude();
 });
 
-/* ---- Tab2 索引目录（v1.5：默认预填、可增删、保存热生效） ---- */
+/* ---- Tab2 索引目录（v0.5：默认预填、可增删、保存热生效） ---- */
 let rootReadable = {}, rootCands = [];
 async function loadRootInfo(){
   try {
@@ -1454,7 +1454,7 @@ function fmtStamp(s){
 }
 function renderProgress(j){
   const busy = j.state === "scanning";
-  const noRoots = j.roots === 0; /* v1.4.1：未授权引导 */
+  const noRoots = j.roots === 0; /* v0.4.1：未授权引导 */
   $("noroots").classList.toggle("show", noRoots);
   setBadge(busy, busy ? (MODE_CN[j.mode] || "扫描") + "中" : (noRoots ? "待授权目录" : "空闲 · 实时监控中"));
   $("stFiles").textContent = fmtN(j.files);
@@ -1521,7 +1521,7 @@ async function triggerScan(){
 }
 $("btnScan").onclick = () => triggerScan();
 
-/* ---- Tab5 性能监控（v1.4）：按需采样 ----
+/* ---- Tab5 性能监控（v0.4）：按需采样 ----
    仅本页可见时轮询 /api/metrics（该请求即服务端采样心跳）；
    离开页签 / 关闭设置 / 暂停 → 停止轮询并 POST /api/metrics/stop 立即停采；
    即使浏览器异常退出，服务端租约（2×间隔+2s）超期也会自动停。 */

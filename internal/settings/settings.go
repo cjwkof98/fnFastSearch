@@ -32,8 +32,8 @@ type Sched struct {
 
 // FilterItem 内置侧栏过滤项（k 为内置键，n 显示名，on 显示开关）。
 type FilterItem struct {
-	K string `json:"k"`
-	N string `json:"n"`
+	K  string `json:"k"`
+	N  string `json:"n"`
 	On bool   `json:"on"`
 }
 
@@ -45,8 +45,9 @@ type CustomFilter struct {
 
 // Settings 全部运行时设置。Exclude 仅含用户自定义规则，
 // 系统默认排除（config.DefaultExclude）始终生效、不可删除。
-// Roots 索引根目录（v1.5）：首次启动由启动推导/授权目录预填，用户可增删；
-// nil = 旧版本库无此字段（由 main 用启动推导值回填），[] = 用户主动清空（暂停索引）。
+// Roots 索引根目录（v0.5）：首次启动由启动推导/授权目录预填，用户可增删；
+// nil = 尚未初始化（旧库缺字段，或首次启动时尚未授权），由 main 用启动推导值回填；
+// [] = 空列表。RootsUserSet 区分用户主动清空与早期版本未授权首启误存的空列表。
 type Settings struct {
 	Sched   Sched          `json:"sched"`
 	Types   []FilterItem   `json:"types"`
@@ -54,6 +55,8 @@ type Settings struct {
 	Custom  []CustomFilter `json:"custom"`
 	Exclude []string       `json:"exclude"`
 	Roots   []string       `json:"roots"`
+	// RootsUserSet 仅在用户通过设置实际修改目录列表后为 true；旧库缺省 false。
+	RootsUserSet bool `json:"roots_user_set,omitempty"`
 }
 
 // BuiltinTypes / BuiltinTimes 内置侧栏项的键与默认名（顺序即默认顺序）。
@@ -75,7 +78,7 @@ var BuiltinTimes = []FilterItem{
 	{K: "older", N: "更早", On: true},
 }
 
-// Default 默认设置：每天 04:30 对账（与 v1.2 行为一致），侧栏全显，无自定义项。
+// Default 默认设置：每天 04:30 对账（与 v0.2 行为一致），侧栏全显，无自定义项。
 func Default() Settings {
 	return Settings{
 		Sched:   Sched{Enabled: true, Freq: "daily", Minute: 30, Time: "04:30", Weekday: 1, Monthday: 1},
@@ -329,7 +332,24 @@ func InitialFromConfig(reconcileAt string, exclude, roots []string) Settings {
 		}
 	}
 	s.Roots = NormalizeRoots(roots)
+	if len(s.Roots) == 0 {
+		// 未授权首启不是用户主动清空：保留 nil，授权后的重启可自动回填。
+		s.Roots = nil
+	}
 	return s
+}
+
+// ShouldBackfillRoots 判断是否应以本次 fnOS 授权/推导目录回填设置。
+// nil 始终可回填；早期版本未授权首启会留下 roots:[]，仅在没有索引数据且用户
+// 未曾明确修改目录时补救，避免覆盖已有索引用户「清空目录、暂停索引」的选择。
+func ShouldBackfillRoots(s Settings, detected []string, indexedEntries int64) bool {
+	if len(detected) == 0 {
+		return false
+	}
+	if s.Roots == nil {
+		return true
+	}
+	return len(s.Roots) == 0 && !s.RootsUserSet && indexedEntries == 0
 }
 
 // Load 从索引库读设置。库中无设置或损坏时返回 Default 与 ok=false（调用方决定是否落初始值）。

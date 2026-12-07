@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestStripGatewayPrefix v1.4.2：统一网关原样转发 /app/fnFastSearch/xxx（不剥前缀），
+// TestStripGatewayPrefix v0.4.2：统一网关原样转发 /app/fnFastSearch/xxx（不剥前缀），
 // 内部 mux 前必须剥离；TCP 直连与相似前缀路径不受影响。
 func TestStripGatewayPrefix(t *testing.T) {
 	cases := []struct{ in, want string }{

@@ -22,7 +22,7 @@ import (
 // 删除/改名 → 发 OpRemove，由 store 级联删子树；重命名的新名走 Create 事件补齐。
 // 500ms 批量落库；对账兜住丢事件（见 reconcile）。
 type Monitor struct {
-	roots   atomic.Pointer[[]string] // 索引根热更新（v1.5，与 scanner 同步替换）
+	roots   atomic.Pointer[[]string] // 索引根热更新（v0.5，与 scanner 同步替换）
 	exclude func(string) bool
 	w       *fsnotify.Watcher
 	out     chan<- []model.Change
@@ -96,7 +96,7 @@ func (m *Monitor) handle(ev fsnotify.Event) {
 		return
 	}
 	if !m.inRoots(p) {
-		return // 已移除索引根的残留 watch 事件不入索引（v1.5）
+		return // 已移除索引根的残留 watch 事件不入索引（v0.5）
 	}
 	if m.OnEvent != nil {
 		m.OnEvent()
@@ -147,7 +147,7 @@ func (m *Monitor) flush() {
 }
 
 // RefreshWatches 索引根/排除规则热更新后同步 watch：
-// 先移除不再属于任何索引根的旧 watch（v1.5，释放 inotify 配额），
+// 先移除不再属于任何索引根的旧 watch（v0.5，释放 inotify 配额），
 // 再逐根补挂；已挂目录重复 Add 为 no-op。被排除目录的旧 watch 保留但事件被 exclude 过滤。
 // 与 Run 并发安全：fsnotify.Watcher 自身并发安全，且不触碰 m.buf。
 func (m *Monitor) RefreshWatches() {
@@ -173,7 +173,7 @@ func (m *Monitor) RefreshWatches() {
 func (m *Monitor) WatchCount() int { return len(m.w.WatchList()) }
 
 // watchTree 递归补挂目录 watch（仅目录；云盘/网络挂载点跳过，防 fuse 拖垮）。
-// v1.4.1：按文件系统类型判定，btrfs 子卷（fnOS 用户目录）正常挂 watch。
+// v0.4.1：按文件系统类型判定，btrfs 子卷（fnOS 用户目录）正常挂 watch。
 func (m *Monitor) watchTree(root string) {
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -200,7 +200,7 @@ func (m *Monitor) watchTree(root string) {
 }
 
 // scanSubtree 新目录整树补扫，产出该树全部 OpUpsert。
-// TODO(v1.1)：特大树（如改名进来的 TB 级目录）应交由 scanner 并行池；当前仅单线程。
+// TODO(v0.1)：特大树（如改名进来的 TB 级目录）应交由 scanner 并行池；当前仅单线程。
 func (m *Monitor) scanSubtree(root string) {
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
