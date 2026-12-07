@@ -1,0 +1,72 @@
+#!/bin/bash
+# fnFastSearch 运行控制：start / stop / status
+# 以包用户身份运行；索引库与日志放在应用数据目录（TRIM_PKGVAR），升级不丢。
+set -u
+
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+PKGVAR="${TRIM_PKGVAR:-$(dirname "$APPDEST")/var}"
+PORT="${TRIM_SERVICE_PORT:-18099}"
+ERRLOG="${TRIM_TEMP_LOGFILE:-/dev/null}"
+
+BIN="$APPDEST/bin/fnsearch"
+DB="$PKGVAR/fnsearch.db"
+LOG="$PKGVAR/fnsearch.log"
+PIDFILE="$PKGVAR/fnsearch.pid"
+SOCK="$APPDEST/app.sock" # 统一网关 socket（ui/config gatewaySocket 声明，须在 target 目录下）
+
+mkdir -p "$PKGVAR" 2>/dev/null
+
+running() {
+  [ -f "$PIDFILE" ] || return 1
+  local p
+  p="$(cat "$PIDFILE" 2>/dev/null)"
+  [ -n "$p" ] || return 1
+  kill -0 "$p" 2>/dev/null
+}
+
+case "${1:-}" in
+  start)
+    if running; then exit 0; fi
+    if [ ! -x "$BIN" ]; then
+      echo "缺少可执行文件：$BIN" > "$ERRLOG"
+      exit 1
+    fi
+    # -roots auto：优先使用用户在应用设置中授权的目录（TRIM_DATA_ACCESSIBLE_PATHS），
+    # 未授权时回退到自动探测 fnOS 用户空间（/vol*/数字开头目录）。
+    # -sock：统一网关入口（同域 HTTPS 转发，避免桌面 iframe 混合内容白屏）；
+    # TCP 保留供直连调试与 checkport 探活。
+    nohup "$BIN" -db "$DB" -addr "0.0.0.0:$PORT" -sock "$SOCK" -roots auto >> "$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    sleep 1
+    if ! running; then
+      echo "服务启动失败，请查看日志：$LOG" > "$ERRLOG"
+      rm -f "$PIDFILE"
+      exit 1
+    fi
+    exit 0
+    ;;
+
+  stop)
+    if running; then
+      p="$(cat "$PIDFILE")"
+      kill "$p" 2>/dev/null
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$p" 2>/dev/null || break
+        sleep 1
+      done
+      kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+    fi
+    rm -f "$PIDFILE"
+    exit 0
+    ;;
+
+  status)
+    if running; then exit 0; fi
+    exit 3
+    ;;
+
+  *)
+    echo "用法：main {start|stop|status}" > "$ERRLOG"
+    exit 1
+    ;;
+esac

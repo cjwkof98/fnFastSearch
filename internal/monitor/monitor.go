@@ -6,6 +6,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -19,11 +22,14 @@ import (
 // 删除/改名 → 发 OpRemove，由 store 级联删子树；重命名的新名走 Create 事件补齐。
 // 500ms 批量落库；对账兜住丢事件（见 reconcile）。
 type Monitor struct {
-	roots   []string
+	roots   atomic.Pointer[[]string] // 索引根热更新（v1.5，与 scanner 同步替换）
 	exclude func(string) bool
 	w       *fsnotify.Watcher
 	out     chan<- []model.Change
 	buf     []model.Change
+	remote  fsutil.RemoteFS // 云盘/网络盘判定（与 scanner 同口径，dev 缓存）
+	// OnEvent 可选钩子：每处理一个有效事件调用一次（今日事件计数）。
+	OnEvent func()
 }
 
 func New(roots []string, excluded func(string) bool, out chan<- []model.Change) (*Monitor, error) {
@@ -31,12 +37,35 @@ func New(roots []string, excluded func(string) bool, out chan<- []model.Change) 
 	if err != nil {
 		return nil, err
 	}
-	return &Monitor{roots: roots, exclude: excluded, w: w, out: out}, nil
+	m := &Monitor{exclude: excluded, w: w, out: out}
+	m.roots.Store(&roots)
+	return m, nil
+}
+
+// SetRoots 原子替换索引根；调用方随后 RefreshWatches 补挂新根/清理旧 watch。
+func (m *Monitor) SetRoots(roots []string) { m.roots.Store(&roots) }
+
+// underRoot 路径是否位于某索引根之下（含根本身）；Windows 大小写不敏感。
+func underRoot(p, root string) bool {
+	p, root = filepath.Clean(p), filepath.Clean(root)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(p, root) || strings.HasPrefix(strings.ToLower(p), strings.ToLower(root)+string(filepath.Separator))
+	}
+	return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
+}
+
+func (m *Monitor) inRoots(p string) bool {
+	for _, r := range *m.roots.Load() {
+		if underRoot(p, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // Run 单 goroutine 消费事件（buf 无并发，不加锁）。
 func (m *Monitor) Run(ctx context.Context) error {
-	for _, r := range m.roots {
+	for _, r := range *m.roots.Load() {
 		m.watchTree(filepath.Clean(r))
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -65,6 +94,12 @@ func (m *Monitor) handle(ev fsnotify.Event) {
 	p := filepath.Clean(ev.Name)
 	if m.exclude != nil && m.exclude(p) {
 		return
+	}
+	if !m.inRoots(p) {
+		return // 已移除索引根的残留 watch 事件不入索引（v1.5）
+	}
+	if m.OnEvent != nil {
+		m.OnEvent()
 	}
 	switch {
 	case ev.Op&fsnotify.Chmod != 0:
@@ -111,9 +146,35 @@ func (m *Monitor) flush() {
 	m.out <- b // 由 apply worker 消费到通道关闭为止
 }
 
-// watchTree 递归补挂目录 watch（仅目录；跨文件系统的挂载点跳过，防云盘 fuse 拖垮）。
+// RefreshWatches 索引根/排除规则热更新后同步 watch：
+// 先移除不再属于任何索引根的旧 watch（v1.5，释放 inotify 配额），
+// 再逐根补挂；已挂目录重复 Add 为 no-op。被排除目录的旧 watch 保留但事件被 exclude 过滤。
+// 与 Run 并发安全：fsnotify.Watcher 自身并发安全，且不触碰 m.buf。
+func (m *Monitor) RefreshWatches() {
+	roots := *m.roots.Load()
+	for _, w := range m.w.WatchList() {
+		keep := false
+		for _, r := range roots {
+			if underRoot(w, r) {
+				keep = true
+				break
+			}
+		}
+		if !keep {
+			_ = m.w.Remove(w)
+		}
+	}
+	for _, r := range roots {
+		m.watchTree(filepath.Clean(r))
+	}
+}
+
+// WatchCount 当前 watch 的目录数（/api/progress 展示）。
+func (m *Monitor) WatchCount() int { return len(m.w.WatchList()) }
+
+// watchTree 递归补挂目录 watch（仅目录；云盘/网络挂载点跳过，防 fuse 拖垮）。
+// v1.4.1：按文件系统类型判定，btrfs 子卷（fnOS 用户目录）正常挂 watch。
 func (m *Monitor) watchTree(root string) {
-	rootDev, _ := fsutil.DevOf(root)
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -126,10 +187,8 @@ func (m *Monitor) watchTree(root string) {
 		}
 		if d != nil && d.IsDir() {
 			if p != root {
-				if info, ierr := d.Info(); ierr == nil {
-					if dev := fsutil.InfoDev(info); dev != 0 && rootDev != 0 && dev != rootDev {
-						return fs.SkipDir // 挂载点不挂 watch
-					}
+				if info, ierr := d.Info(); ierr == nil && m.remote.IsRemote(p, fsutil.InfoDev(info)) {
+					return fs.SkipDir // 云盘/网络挂载点不挂 watch
 				}
 			}
 			if err := m.w.Add(p); err != nil {

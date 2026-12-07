@@ -1,0 +1,9 @@
+#!/bin/bash
+# 安装后：确保可执行权限；target 目录归应用用户（统一网关 app.sock 需在此创建）
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+chmod +x "$APPDEST/bin/fnsearch" 2>/dev/null
+if [ -n "${TRIM_UID:-}" ] && [ -n "${TRIM_GID:-}" ]; then
+  chown "$TRIM_UID:$TRIM_GID" "$APPDEST" 2>/dev/null
+fi
+exit 0

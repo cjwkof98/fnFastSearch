@@ -3,3 +3,5 @@
 *.db-*
 /fnsearch
 /fnsearch.exe
+packaging/fnos/app/bin/fnsearch
+dist/

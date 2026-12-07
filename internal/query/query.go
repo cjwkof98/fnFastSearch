@@ -83,12 +83,16 @@ func (n Node) HasWildcard() bool {
 
 // Query 解析结果。Limit/Offset/Sort 由 API 层填充，Parse 不管。
 type Query struct {
-	Raw   string
-	Nodes []Node
-	Type  TypeFilter
-	Limit int
+	Raw    string
+	Nodes  []Node
+	Type   TypeFilter
+	Limit  int
 	Offset int
-	Sort  Sort
+	Sort   Sort
+
+	// SkipTotal 仅用于「加载更多」：总数已由首页获得时跳过重复 count(*)。
+	// 零值 false 保持 Store.Search 与既有 API 的默认行为不变。
+	SkipTotal bool
 
 	// UI 侧栏筛选（v1.1，API 层填充；空为零条件）：
 	// Kind: ""/dir/doc/img/vid/aud/arc/oth；

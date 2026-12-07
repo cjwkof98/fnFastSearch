@@ -1,0 +1,25 @@
+#!/bin/bash
+# 配置变更后：授权目录/端口可能变化，重启服务以重新读取环境变量
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+PKGVAR="${TRIM_PKGVAR:-$(dirname "$APPDEST")/var}"
+PIDFILE="$PKGVAR/fnsearch.pid"
+was_running=0
+if [ -f "$PIDFILE" ]; then
+  p="$(cat "$PIDFILE" 2>/dev/null)"
+  if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+    was_running=1
+    kill "$p" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$p" 2>/dev/null || break
+      sleep 1
+    done
+    kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+  fi
+  rm -f "$PIDFILE"
+fi
+if [ "$was_running" = "1" ]; then
+  "$APPDEST/../cmd/main" start
+  exit $?
+fi
+exit 0

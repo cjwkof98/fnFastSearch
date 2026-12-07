@@ -2,81 +2,103 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"log"
-	"strconv"
-	"strings"
 	"time"
 
 	"fnsearch/internal/model"
+	"fnsearch/internal/progress"
 	"fnsearch/internal/scanner"
+	"fnsearch/internal/settings"
 	"fnsearch/internal/store"
 )
 
-// Loop 每日低峰对账：全量重扫 → store.Reconcile diff。
-// 作用：兜住 inotify 丢事件、修正批量改动期间的任何漂移。
+// ErrBusy 已有扫描在跑（启动全量/定时/手动互斥），调用方据此回 409 或跳过本轮。
+var ErrBusy = errors.New("已有扫描进行中")
+
+// ErrNoRoots 无可索引目录（fnOS 未授权且推导为空）。此时必须跳过 diff：
+// 空扫描结果会把 Store.Reconcile 的「删陈旧」变成清空全部索引（v1.4.1）。
+var ErrNoRoots = errors.New("未找到可索引目录：请先在 fnOS 应用设置中授权目录，授权后应用会自动重启并开始索引")
+
+// Loop 全量扫描（diff 对账）调度与执行入口。
+// 语义：全量重扫 → store.Reconcile diff（删陈旧、落变更），不清库重建；
+// 作用：兜住 inotify 丢事件、修正漂移，兼作排除规则变更后的命中清理。
+// 调度频率由 settings.Sched 决定（每小时/每天/每周/每月），设置保存后经 Reset 热重算。
 type Loop struct {
-	At      string // 触发时刻 "hh:mm"，默认 04:30
 	Scanner *scanner.Scanner
 	Store   store.Store
+	Sched   func() settings.Sched // 读当前调度设置
+	Reset   chan struct{}         // 容量 1：设置变更后通知重算下次触发
+	Prog    *progress.Tracker
 }
 
+// Run 调度循环：到点触发 RunOnce；设置停用期间等待 Reset 或退出。
 func (l *Loop) Run(ctx context.Context) {
-	at := l.At
-	if _, ok := nextFire(at); !ok {
-		log.Printf("[reconcile] 时间格式错误 %q，退化为 04:30", at)
-		at = "04:30"
-	}
 	for {
-		fire, _ := nextFire(at) // 已校验，不再出错
+		sc := l.Sched()
+		fire, ok := settings.NextFire(sc, time.Now())
+		if !ok {
+			select {
+			case <-ctx.Done():
+				return
+			case <-l.Reset:
+			}
+			continue
+		}
 		timer := time.NewTimer(time.Until(fire))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-l.Reset:
+			timer.Stop()
+			continue // 设置变更：重算下次触发
 		case <-timer.C:
 		}
-		l.fire(ctx)
-	}
-}
-
-func (l *Loop) fire(ctx context.Context) {
-	var fresh []model.Entry
-	err := l.Scanner.Run(ctx, func(batch []model.Change) error {
-		for _, ch := range batch {
-			if ch.Op == model.OpUpsert {
-				fresh = append(fresh, ch.ToEntry())
-			}
+		if err := l.RunOnce(ctx, "scheduled"); err != nil {
+			log.Printf("[reconcile] 本轮跳过：%v", err)
 		}
-		return nil
-	})
-	if err != nil {
-		log.Printf("[reconcile] 全量扫描失败: %v", err)
-		return
 	}
-	sum, err := l.Store.Reconcile(fresh)
-	if err != nil {
-		log.Printf("[reconcile] 落库失败: %v", err)
-		return
-	}
-	_ = l.Store.SetMeta("last_reconcile", time.Now().Format(time.RFC3339))
-	log.Printf("[reconcile] 完成：扫描 %d，落库 %d，删除 %d", sum.Scanned, sum.Upserted, sum.Deleted)
 }
 
-// nextFire 返回下一个触发时刻（今天或明天）。
-func nextFire(at string) (time.Time, bool) {
-	parts := strings.Split(strings.TrimSpace(at), ":")
-	if len(parts) != 2 {
-		return time.Time{}, false
+// RunOnce 同步抢占扫描态（Busy 立即返回），异步执行全量 diff。
+// mode: scheduled / manual-full / manual-reconcile / exclude-cleanup。
+func (l *Loop) RunOnce(ctx context.Context, mode string) error {
+	if len(l.Scanner.Roots()) == 0 {
+		return ErrNoRoots // 空 roots 不做 diff，保护已有索引
 	}
-	h, err1 := strconv.Atoi(parts[0])
-	mn, err2 := strconv.Atoi(parts[1])
-	if err1 != nil || err2 != nil || h < 0 || h > 23 || mn < 0 || mn > 59 {
-		return time.Time{}, false
+	if !l.Prog.Begin(mode) {
+		return ErrBusy
 	}
-	now := time.Now()
-	fire := time.Date(now.Year(), now.Month(), now.Day(), h, mn, 0, 0, now.Location())
-	if !fire.After(now) {
-		fire = fire.AddDate(0, 0, 1)
-	}
-	return fire, true
+	go func() {
+		start := time.Now()
+		var fresh []model.Entry
+		var scanned int
+		err := l.Scanner.Run(ctx, func(batch []model.Change) error {
+			for _, ch := range batch {
+				if ch.Op == model.OpUpsert {
+					fresh = append(fresh, ch.ToEntry())
+					scanned++
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			log.Printf("[reconcile] 全量扫描失败: %v", err)
+			l.Prog.End(mode, time.Since(start), scanned, 0, 0, 0, false)
+			return
+		}
+		sum, err := l.Store.Reconcile(fresh)
+		if err != nil {
+			log.Printf("[reconcile] 落库失败: %v", err)
+			l.Prog.End(mode, time.Since(start), scanned, 0, 0, 0, false)
+			return
+		}
+		l.Prog.TouchIndex()
+		_ = l.Store.SetMeta("last_reconcile", time.Now().Format(time.RFC3339))
+		l.Prog.End(mode, time.Since(start), sum.Scanned, sum.Added, sum.Deleted, sum.Changed, true)
+		log.Printf("[reconcile] 完成（%s）：扫描 %d，落库 %d，删除 %d，耗时 %s",
+			mode, sum.Scanned, sum.Upserted, sum.Deleted, time.Since(start).Round(time.Millisecond))
+	}()
+	return nil
 }

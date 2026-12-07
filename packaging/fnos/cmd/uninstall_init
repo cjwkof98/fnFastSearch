@@ -1,0 +1,19 @@
+#!/bin/bash
+# 卸载前：停止服务
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+PKGVAR="${TRIM_PKGVAR:-$(dirname "$APPDEST")/var}"
+PIDFILE="$PKGVAR/fnsearch.pid"
+if [ -f "$PIDFILE" ]; then
+  p="$(cat "$PIDFILE" 2>/dev/null)"
+  if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+    kill "$p" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$p" 2>/dev/null || break
+      sleep 1
+    done
+    kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+  fi
+  rm -f "$PIDFILE"
+fi
+exit 0

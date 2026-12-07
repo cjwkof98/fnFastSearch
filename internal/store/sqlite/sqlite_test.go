@@ -249,6 +249,36 @@ func TestUpdateInPlaceRebuildFts(t *testing.T) {
 	expectTotal(t, s, "oldname", 1) // 仍是 1 而非 2 —— fts 无重复行
 }
 
+// TestRenameKeepsFtsInSync 覆盖手工同步最易错的分支：同路径改名时，
+// 外部内容 FTS 必须按「旧值」摘除再插新值；删除同理。用 integrity-check 强校验。
+func TestRenameKeepsFtsInSync(t *testing.T) {
+	s := openStore(t)
+	sep := string(filepath.Separator)
+	p := sep + "vol1" + sep + "oldname.txt"
+	t1 := time.Date(2025, 1, 2, 10, 0, 0, 0, time.Local)
+	if err := s.Apply([]model.Change{up(p, false, 1, t1)}); err != nil {
+		t.Fatal(err)
+	}
+	expectTotal(t, s, "oldname", 1)
+	ch := up(p, false, 1, t1)
+	ch.Name = "newname.txt" // 故意与 path 末段不一致，专门走改名分支
+	if err := s.Apply([]model.Change{ch}); err != nil {
+		t.Fatal(err)
+	}
+	expectTotal(t, s, "oldname", 0)
+	expectTotal(t, s, "newname", 1)
+	if _, err := s.RawExec("INSERT INTO fts(fts) VALUES('integrity-check')"); err != nil {
+		t.Errorf("改名后 FTS 失同步: %v", err)
+	}
+	if err := s.Apply([]model.Change{{Op: model.OpRemove, Path: p}}); err != nil {
+		t.Fatal(err)
+	}
+	expectTotal(t, s, "newname", 0)
+	if _, err := s.RawExec("INSERT INTO fts(fts) VALUES('integrity-check')"); err != nil {
+		t.Errorf("删除后 FTS 失同步: %v", err)
+	}
+}
+
 // seedKindFixture 构造侧栏类型/时间覆盖面：
 // 2 目录；文件按类型各一（doc/img/vid/aud/arc/oth），mtime 两种（近期/远期）。
 func seedKindFixture(t *testing.T, s *sqlite.SQLite) {
@@ -412,5 +442,189 @@ func TestKindMigrationFromV10(t *testing.T) {
 	res := search(t, s1, "", func(q *query.Query) { q.Kind = "doc" })
 	if res.Total != 1 {
 		t.Errorf("迁移后 kind=doc 应命中 x.pdf，实际 %d", res.Total)
+	}
+}
+
+// TestCompactMigrationFromV15 还原真实 v1.5 老库（entries 带 parent + 自包含 fts(name,path)），
+// 重新 Open 应自动紧凑化：去 parent 列、换外部内容 FTS、数据与检索语义不丢。
+func TestCompactMigrationFromV15(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "v15.db")
+	s0 := sqlite.New()
+	if err := s0.Open(dbPath); err != nil {
+		t.Fatal(err)
+	}
+	fail := func(err error) { _ = s0.Close(); t.Fatal(err) }
+	// DROP TABLE entries 会连带摘掉其上的触发器
+	for _, q := range []string{
+		"DROP TABLE entries",
+		"DROP TABLE fts",
+		`CREATE TABLE entries (
+			id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+			parent TEXT NOT NULL, is_dir INTEGER NOT NULL, size INTEGER NOT NULL DEFAULT 0,
+			mtime INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT '',
+			pinyin TEXT NOT NULL DEFAULT '', initials TEXT NOT NULL DEFAULT '')`,
+		"CREATE INDEX idx_entries_parent ON entries(parent)",
+		"CREATE INDEX idx_entries_mtime ON entries(is_dir, mtime)",
+		"CREATE INDEX idx_entries_kind ON entries(kind)",
+		"CREATE VIRTUAL TABLE fts USING fts5(name, path, tokenize='trigram')",
+	} {
+		if _, err := s0.RawExec(q); err != nil {
+			fail(err)
+		}
+	}
+	sep := string(filepath.Separator)
+	root := sep + "vol1"
+	docs := root + sep + "docs"
+	sub := docs + sep + "sub"
+	t1 := time.Date(2025, 1, 2, 10, 0, 0, 0, time.Local).Unix()
+	rows := []struct {
+		path, name, parent string
+		isDir              int
+		size               int64
+	}{
+		{root, "vol1", sep, 1, 0},
+		{docs, "docs", root, 1, 0},
+		{sub, "sub", docs, 1, 0},
+		{docs + sep + "report.txt", "report.txt", docs, 0, 100},
+		{sub + sep + "report_deep.txt", "report_deep.txt", sub, 0, 200},
+		{docs + sep + "预算表.xlsx", "预算表.xlsx", docs, 0, 1024},
+	}
+	for _, r := range rows {
+		rs, err := s0.RawExec(
+			"INSERT INTO entries(path,name,parent,is_dir,size,mtime,kind) VALUES(?,?,?,?,?,?,?)",
+			r.path, r.name, r.parent, r.isDir, r.size, t1, model.KindOf(r.name, r.isDir == 1),
+		)
+		if err != nil {
+			fail(err)
+		}
+		id, err := rs.LastInsertId()
+		if err != nil {
+			fail(err)
+		}
+		if _, err := s0.RawExec("INSERT INTO fts(rowid,name,path) VALUES(?,?,?)", id, r.name, r.path); err != nil {
+			fail(err)
+		}
+	}
+	if err := s0.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s1 := sqlite.New()
+	if err := s1.Open(dbPath); err != nil {
+		t.Fatalf("紧凑化迁移后 Open 失败: %v", err)
+	}
+	t.Cleanup(func() { _ = s1.Close() })
+
+	// parent 列应已消失
+	if _, err := s1.RawExec("SELECT parent FROM entries LIMIT 1"); err == nil {
+		t.Errorf("迁移后 parent 列应已删除")
+	}
+	// 外部内容表与 entries 必须完全一致
+	if _, err := s1.RawExec("INSERT INTO fts(fts) VALUES('integrity-check')"); err != nil {
+		t.Errorf("FTS 与 entries 不一致: %v", err)
+	}
+	files, dirs, err := s1.Count()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files != 3 || dirs != 3 {
+		t.Errorf("迁移后 Count 期望 3/3，实际 %d/%d", files, dirs)
+	}
+	expectTotal(t, s1, "report", 2)
+	expectTotal(t, s1, "预算", 1)
+	expectTotal(t, s1, "path:docs", 5) // docs 自身 + sub + 3 个文件
+	expectTotal(t, s1, "parent:"+docs, 3)
+	expectTotal(t, s1, "parent:"+sub, 1)
+
+	// 迁移后写路径仍正常（触发器接管 FTS 同步）
+	newP := docs + sep + "freshname.txt"
+	if err := s1.Apply([]model.Change{up(newP, false, 7, time.Now())}); err != nil {
+		t.Fatalf("迁移后写入失败: %v", err)
+	}
+	expectTotal(t, s1, "freshname", 1)
+	if err := s1.Apply([]model.Change{{Op: model.OpRemove, Path: newP}}); err != nil {
+		t.Fatal(err)
+	}
+	expectTotal(t, s1, "freshname", 0)
+	if _, err := s1.RawExec("INSERT INTO fts(fts) VALUES('integrity-check')"); err != nil {
+		t.Errorf("增删后 FTS 失同步: %v", err)
+	}
+}
+
+// TestParentSemantics 校验去 parent 列后 parent: 的等价性：
+// 根目录、尾分隔符容错、中文目录、只命中直接子级、取反。
+func TestParentSemantics(t *testing.T) {
+	s := openStore(t)
+	sep := string(filepath.Separator)
+	root := sep + "vol1"
+	cn := root + sep + "文档"
+	deep := cn + sep + "子目录"
+	now := time.Now()
+	batch := []model.Change{
+		up(root, true, 0, now),
+		up(cn, true, 0, now),
+		up(deep, true, 0, now),
+		up(root+sep+"a.txt", false, 1, now),
+		up(cn+sep+"报告.txt", false, 2, now),
+		up(deep+sep+"b.txt", false, 3, now),
+	}
+	if err := s.Apply(batch); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	expectTotal(t, s, "parent:"+root, 2) // a.txt + 文档
+	expectTotal(t, s, "parent:"+cn, 2)   // 报告.txt + 子目录
+	if filepath.Separator == '/' {
+		expectTotal(t, s, "parent:"+cn+sep, 2) // 尾分隔符容错
+		expectTotal(t, s, "parent:"+sep, 1)    // 根下只有 vol1
+	}
+	// Windows 下 "\" 结尾会被解析器当转义前缀拒绝，故根目录/尾分隔符两例仅在 '/' 平台跑
+	expectTotal(t, s, "parent:"+deep, 1)    // 仅 b.txt，不含孙级
+	expectTotal(t, s, "!parent:"+cn, 4)     // 全集 6 - 2
+	expectTotal(t, s, "parent:"+cn+"z", 0)  // 不存在的目录
+	expectTotal(t, s, "file parent:"+cn, 1) // 叠加类型限定
+}
+
+// TestTrigramPrefiltersPreserveSemantics 覆盖 ext:/长固定片段通配的 trigram 前置收敛：
+// LIKE 仍负责最终判定，因此大小写、目录名后缀、伪后缀和混合长短扩展名均不得改变语义。
+func TestTrigramPrefiltersPreserveSemantics(t *testing.T) {
+	s := openStore(t)
+	root := string(filepath.Separator) + "pref"
+	now := time.Now()
+	batch := []model.Change{
+		up(root, true, 0, now),
+		up(filepath.Join(root, "REPORT_0001.PDF"), false, 1, now),
+		up(filepath.Join(root, "report_0002.pdf"), false, 2, now),
+		up(filepath.Join(root, "report_0003.pdf.tmp"), false, 3, now),
+		up(filepath.Join(root, "folder.PDF"), true, 0, now),
+		up(filepath.Join(root, "single.7"), false, 4, now),
+	}
+	if err := s.Apply(batch); err != nil {
+		t.Fatal(err)
+	}
+	expectTotal(t, s, "ext:pdf", 3)       // 两文件 + 名为 folder.PDF 的目录
+	expectTotal(t, s, "file ext:pdf", 2)  // 不命中 .pdf.tmp
+	expectTotal(t, s, "*report_000?*", 3) // 固定片段先走 FTS，大小写语义不变
+	expectTotal(t, s, "ext:pdf;7", 4)     // 含短扩展名时整组回退 LIKE
+	expectTotal(t, s, "ext:7", 1)         // 单字符扩展名低于 trigram 下界
+	expectTotal(t, s, "!ext:pdf", 3)      // 负向条件不做正向 FTS 收敛
+	if _, err := s.RawExec("INSERT INTO fts(fts) VALUES('integrity-check')"); err != nil {
+		t.Errorf("FTS integrity-check: %v", err)
+	}
+}
+
+func TestSearchSkipTotal(t *testing.T) {
+	s := openStore(t)
+	_, _ = seedFixture(t, s)
+	q, err := query.Parse("report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Limit, q.Offset, q.SkipTotal = 1, 1, true
+	res, err := s.Search(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != -1 || len(res.Items) != 1 || res.Items[0].Name != "report2.txt" {
+		t.Errorf("SkipTotal 应省略总数但保持分页结果：total=%d items=%+v", res.Total, res.Items)
 	}
 }

@@ -24,7 +24,7 @@
 - trigram 只命中 ≥3 字符；regex 为后置过滤，建议与其它条件联用（全库裸 regex 会扫全量行）
 
 ## 5 排序与分页
-- `name` / `-name` / `path` / `-size` / `-mtime`；SQL 端 ORDER BY + LIMIT/OFFSET；默认 limit 100、上限 1000；regex 先收敛再分页
+- `name` / `-name` / `path` / `-size` / `-mtime`；SQL 端 ORDER BY + LIMIT/OFFSET；默认 limit 100、上限 1000；regex 先收敛再分页；加载更多可传 `withTotal=0` 复用首页总数（响应 total=-1），不再重复 count(*)
 
 ## 6 服务
 - 单端口 `:8099`；`GET /api/search?q&sort&offset&limit`；`GET /api/stats`；`/` 挂 web/ 静态前端（v1.1 交付前端）
@@ -43,6 +43,100 @@ go mod tidy && go build ./cmd/fnsearch
 curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
 ```
 注意（2026-12-06 更新）：本骨架已在 Windows 本机（Go 1.26）完成验证——go vet 通过；go test 三包全绿（query 语法矩阵、store 存取/级联删除/对账幂等、scanner 遍历与排除规则）；真实服务冒烟通过（全量扫描 <1s、trigram/通配/ext/size/dm/path/parent/regex 九类查询、fsnotify 实时增删改、中文 trigram、排除规则、新建目录整树补挂）。依赖已在 go.sum 锁定（fsnotify v1.9.0、modernc/sqlite v1.64.0，需 Go ≥1.26）；国内网络 GOPROXY 建议 `https://goproxy.cn,direct`。飞牛交叉编译：`$env:CGO_ENABLED='0'; $env:GOOS='linux'; $env:GOARCH='amd64'; go build ./cmd/fnsearch`。
+
+## 10 v1.3 页面设置与内嵌适配（2026-12-07）
+- **设置持久化**：`meta` 表 key=`settings` 存 JSON（sched/types/times/custom/exclude）。`GET /api/settings` 读、`POST /api/settings` 写（校验失败 400 + 中文错误）。保存即热生效（调度器重排、排除表重挂过滤、侧栏重渲染），重启不丢；命令行 `-exclude` 等参数退化为**首次启动**初始值。
+- **定时对账可配**：sched = enabled + freq(hourly/daily/weekly/monthly) + minute/time/weekday/monthday。语义不变：到点做**全量重扫 diff 对账**（不清库重建），兜住 inotify 丢事件。
+- **自定义过滤项**：custom = [{n 名称, q 搜索语法片段}]；侧栏/移动端 chips 点击即把 q 填入搜索框执行。内置「全部」项固定显示不可隐藏；恢复默认 = 内置全显 + custom 清空。
+- **排除目录**：用户规则叠加系统默认表。`scanner.Excluded` 按**自身 + 各级祖先**逐级判定（与 WalkDir SkipDir 子树语义一致），故热更新后保留的旧 watch 内事件同样被过滤；保存含排除变更时自动触发一次 `exclude-cleanup` diff 清库。旧 watch 不主动摘除（事件过滤兜底），重启后不再挂。
+- **进度与状态**：`GET /api/progress` 返回 state(idle/scanning)、mode、scannedFiles/Dirs、currentPath、speed、files/dirs、dbBytes（**db+wal+shm 三文件合计**，WAL 模式下主文件不代表真实体积）、watches、eventsToday、lastIndexAt、lastReconcile、schedSummary、nextRunAt、history[{at,mode,seconds,scanned,added,removed,changed,ok}]。`POST /api/scan?mode=full|reconcile` → 202 受理 / 409 扫描中 / 400 参数错。状态栏「最近索引」= 索引库最后一次写入（含实时增量），非仅对账时间。
+- **内嵌适配**：同源 iframe（`window.parent!==window` 且可访问 `parent.document`）判定为 fnOS 内嵌 → 隐藏应用自身顶栏、设置齿轮下移至搜索按钮旁；跨域或独立打开按独立模式。
+- **前端**：设置弹窗四页签（定时对账/界面过滤/排除目录/索引状态）；脏改关闭需确认；索引状态页每秒轮询 progress，扫描进度按 scannedFiles/max(files,scannedFiles) 估算、封顶 99%、完成显 100% 后收起；Esc 优先关弹窗；移动端侧栏转 chips 横滑、弹窗自适应窄屏。
+- **验证**：go vet / go test 全绿（含排除祖先语义 3 个回归测试）；冒烟覆盖设置落库与热生效、重启持久化、exclude-cleanup、并发扫描互斥、实时增量与排除过滤；浏览器实测四页签交互、保存联动、自定义 chip 搜索、内嵌模拟与 390px 移动端。
+
+## 11 v1.4 性能监控与入口收敛（2026-12-07）
+- **扫描入口合并**：「立即全量扫描」与「立即对账」执行逻辑本来相同（均走 `reconcile.Loop.RunOnce`：WalkDir 全量重扫 → `Store.Reconcile` diff 增/删/改，不清库），唯一差别是历史标签。v1.4 合并为单个「立即对账」按钮；`POST /api/scan` **仅接受 mode=reconcile**，其它值（含 full）→ 400。启动扫描仍为独立通道（直接 upsert、不做 diff、不删陈旧，历史增删改显「—」）。
+- **按需采样（硬约束）**：性能数据**只在设置「性能监控」页打开期间采集**，平时零开销。`internal/metrics.Sampler`：`GET /api/metrics?interval=ms` 既是数据读取也是采样心跳（`Ensure` 按需启动 goroutine）；前端离开页签 / 关闭设置 / 点暂停 → 停轮询并 `POST /api/metrics/stop` 立即停采；**租约 = 2×间隔 + 2s**，超期无心跳自动停（防浏览器崩溃漏停）。interval clamp 500..10000ms，默认 2000。
+- **指标口径**：进程 CPU = 进程 CPU 时间增量 / 墙钟 / 核数（占整机百分比）；整机 CPU = 1 − idle 增量 / total 增量；进程内存 = RSS（Windows 取 WorkingSet）；整机内存 = 总量 − 可用。CPU 首帧或间隔异常（dt≤0.2s 或 ≥30s）返回 **-1**，前端显「—」且不入趋势。磁盘繁忙 = io 忙碌时间占比（Linux `/proc/diskstats` ioTicksMs），读写字节 = 扇区差 ×512 / dt；按**索引库目录与扫描根所在物理盘**逐块列出（挂载点匹配 → 分区回退整盘，如 nvme0n1p3 → nvme0n1）。`busyPct/readBps/writeBps` 为**指针，nil = 当前平台或首帧不可得**；Windows 开发机无廉价可靠磁盘来源，按盘符列出但三项留空，前端显「—」并给出平台说明。
+- **趋势**：服务端保留最近 **60 点**环缓冲（cpuProc/cpuSys/rss/busy 各序列独立追加，-1 不入列），重开页面曲线不丢；前端按各自长度右对齐绘制 SVG 折线，磁盘图带 80% 红色阈值虚线。
+- **索引开销**：`progress.SetCommit/CommitMs` 记录落库提交延迟（含 fsync）；`/api/metrics` 的 index 段返回 queueBatches（落库通道积压批次）、commitMs、dbBytes（db+wal+shm）、scanSpeed、scanning。告警口径：磁盘繁忙持续 >80% 或落库延迟 >200ms → 建议把对账挪到低峰或减少扫描根。
+- **查询耗时**：`/api/search` 响应新增 **tookMs**（服务端语法解析 + SQL + 排序分页，保留 1 位小数，**不含网络传输与页面渲染**）；状态栏显示「查询 x ms」，>200ms 琥珀、>1s 红色，hover 有口径说明。
+- **前端**：设置弹窗第 5 个页签「性能监控」（只读页，无保存按钮）；采样间隔 1/2/5 秒切换、暂停/继续（暂停同步停服务端采样）。修复两处交互：切页签重置 `.mpanes.scrollTop`（避免沿用上一页滚动位置）；窄屏页签横滑时选中项自动滚入可视区。窄屏（≤820px）弹窗页签改横向排列、内容区占满宽度，资源卡两列、趋势图单列，宽表格包 `.tscroll` 横向滚动，消除页面级横向溢出。版本号 → v1.4.0。
+- **平台实现**：Linux 读 `/proc/self/stat`（以最后一个 `)` 切分，utime=f[11]、stime=f[12]，tick 100Hz）、`/proc/meminfo`、`/proc/diskstats`、`/proc/mounts`；Windows 走 kernel32/psapi **LazyDLL**（GetProcessTimes / GetProcessMemoryInfo / GetSystemTimes / GlobalMemoryStatusEx），**不引入新依赖**。
+- **验证**：`go vet` 0 问题、`go test ./...` 全绿（metrics 包 8 个测试：stat/meminfo/diskstats/mounts 解析、挂载匹配与整盘回退、采样器启停与租约）；冒烟实测 tookMs 返回、mode=full 被 400 拒绝、对账历史正常；浏览器实测性能页数值/趋势/间隔切换/暂停冻结与恢复、离开页签与关闭设置停采；**零采集证明**：服务日志仅在打开性能页时出现「采样启动」、离开/关闭即「采样停止」，关闭后静置 12s 日志零增长；桌面与 390px 移动端截图目检无溢出无重叠。
+
+## 12 飞牛 fnOS 应用包（FPK）打包（2026-12-07）
+- **规范依据**：飞牛应用开放平台官方文档 developer.fnnas.com（应用框架 / Manifest / 环境变量 / 应用权限 / 应用资源 / 应用入口 / 图标 / fnpack）。打包工具 `fnpack 1.3.4`（官方下载，Windows 版需自行补 `.exe` 后缀）。
+- **工程目录**：`packaging/fnos/` 为应用包源（manifest、config/privilege、config/resource、cmd/ 九个生命周期脚本、app/ui/config 入口、app/ui/images 图标、app/bin/fnsearch 二进制、wizard/、ICON.PNG 64×64、ICON_256.PNG 256×256）。`packaging/build-fpk.ps1` 一键构建，`packaging/tools/fpkfix` 修正权限位，产物落 `dist/`。
+- **构建命令**：`powershell -ExecutionPolicy Bypass -File packaging\build-fpk.ps1`（默认双架构）或 `-Arch amd64|arm64`。流程：交叉编译 `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -trimpath -ldflags "-s -w"` → `fnpack build --nosign` → fpkfix 修权限 → `dist/fnFastSearch-<version>-<x86|arm>.fpk`。
+- **包格式**：`.fpk` = gzip tar，外层含 `manifest`、`config/`、`cmd/`、`wizard/`、`ICON*.PNG` 与 **`app.tgz`**；`app.tgz` 解开即安装后的 `target/` 内容（`bin/fnsearch`、`ui/`、`config/`）。fnpack 会把 manifest 规范化为 `key = value` 对齐格式。
+- **Windows 打包坑（已处理）**：① Windows 无执行位，fnpack 产出的 `cmd/*` 与 `bin/fnsearch` 均为 0666 → fpkfix 统一改 0755（其余 0644、目录 0755）；② 脚本必须 LF + UTF-8 无 BOM（manifest 带 BOM 会导致 fnpack 报「Required field source is missing」）；③ `build-fpk.ps1` 自身需 UTF-8 **带 BOM**，否则 PowerShell 5.1 按 ANSI 读取中文致语法错误。
+- **运行身份与权限**：`run-as=package`（专用用户 fnfastsearch），不使用 root，不声明 join-groups、data-share、docker-project（`config/resource` 为 `{}`）。文件访问走**用户授权目录**：`disable_authorization_path=false`，应用读取 `TRIM_DATA_ACCESSIBLE_PATHS`（冒号分隔）作为索引根。
+- **扫描根推导（v1.4 调整）**：`-roots auto` 时**优先**用授权目录（只取存在的目录），未授权再回退 `DeriveFnOSRoots("/")`（/vol* 下数字开头的用户/团队目录，跳过云盘/网络挂载）。库路径环境变量修正为官方 **`TRIM_PKGVAR`**（兼容旧拼写 `TRM_PKGVAR`）。
+- **生命周期**：`cmd/main` 处理 start/stop/status（退出码 0/1/3），nohup 启动 + pid 文件管理，stop 先 SIGTERM 等 10s 再 SIGKILL；`install_init` 建 var/etc 目录，`install_callback`/`upgrade_callback` 补可执行权限，`upgrade_init`/`uninstall_init` 停服，`config_callback` 在授权目录或端口变更后重启服务，`uninstall_callback` **默认保留索引数据**。索引库与日志均在 `TRIM_PKGVAR`，升级不丢、无需重建索引。
+- **桌面入口**：`app/ui/config` 注册 `fnFastSearch.main`，`type=iframe`、`port=18099`、`url=/?embed=1`、`allUsers=true`，并配置飞牛 App WebUI 容器（`navigationStyle=custom` 等，需 App ≥1.36.0）。端口型 iframe 与桌面跨域，故前端 `detectEmbedded()` 新增 **`?embed=1` 显式判定**，避免与 fnOS 窗口标题栏出现两层顶栏。
+- **签名**：当前为 `--nosign` **本地调试包，不可上架**；正式发布需 `fnpack cert import` 导入开发者私钥证书后去掉 `--nosign`。
+- **安装方式**：应用商店左下角「手动安装」上传 .fpk，或 SSH `appcenter-cli install-fpk fnFastSearch-1.4.1-x86.fpk`。安装后到应用设置中**授权要索引的目录**，再启动应用。
+- **验证**：fnpack 校验通过并成功出包（x86 4.89 MB / arm 4.51 MB）；解包核对 manifest（platform=x86/arm、中文 UTF-8 正确）、外层与 app.tgz 内层权限（cmd/main 与 bin/fnsearch 均 0755）、脚本零 CR 且 shebang 正确；ELF 头 e_machine 校验 0x3E（x86-64）/0xB7（AArch64）；Git Bash `bash -n` 九个脚本语法全通过；用桩程序实测 `main start→status(0)→stop→status(3)`、`config_callback` 重启后仍在运行、`uninstall_init` 停服，启动参数为 `-db <var>/fnsearch.db -addr 0.0.0.0:18099 -roots auto`。**未做**：真机 fnOS 安装运行（本机无 WSL 发行版、无飞牛设备），磁盘繁忙曲线需装机后验证。
+
+## 13 v1.4.1 真机启动失败修复：btrfs 子卷误判（2026-12-07）
+- **故障现象**：fnOS 真机安装后启动即退，日志「[roots] 跳过挂载点（云盘/网络盘）：/vol02/1000-1-xxx」全部用户目录被跳过 →「未找到可索引目录」致命退出。
+- **根因**：旧判据用 **st_dev 比较**（子目录 dev ≠ 所在卷 dev 即视为网络挂载）。fnOS 使用 **Btrfs**，用户/团队目录（/vol*/1000*）是 **btrfs 子卷**，内核给子卷分配匿名设备号，st_dev 与父卷不同但物理同盘 → 全部误判。同一缺陷存在于三处：config.DeriveFnOSRoots、scanner.Run 挂载点检测、monitor.watchTree。
+- **修复（判据换轨）**：`internal/fsutil` 新增按**文件系统类型**（`syscall.Statfs` 的 f_type magic）判定：拦截 NFS/CIFS/SMB2/smbfs/FUSE（fnOS 云盘）/9p/AFS/Coda/NCP/Ceph；放行 btrfs/ext4/xfs/tmpfs/overlay 等本地类型。`RemoteFS` 按 st_dev 缓存 f_type（同 dev 必同挂载），扫描/监听热路径每目录仅一次 map 查询；statfs 失败时放行（宁可多扫不误杀）。非 Linux 平台 no-op（与旧行为一致）。DevOf/InfoDev 保留（可读性检查/缓存键）。
+- **健壮性（未授权不再致命）**：`-roots auto` 推导为空时不再退出，告警后以空 roots 启动（可安装可打开）；启动全量跳过；**`reconcile.RunOnce` 新增 `ErrNoRoots` 守卫**——空 roots 必须拒绝 diff，否则空扫描结果会把 `Store.Reconcile` 的「删陈旧」变成清空全部索引；手动对账回 409 并附授权引导文案。
+- **前端引导**：`/api/stats` 与 `/api/progress` 新增 `roots` 字段；roots=0 时搜索页搜索框下方显示琥珀色引导横幅（主页 30s 轮询驱动，状态页签每秒轮询同步），徽章显「待授权目录」，对账按钮禁用并附提示；授权后 config_callback 重启自动开始索引。版本号 → v1.4.1。
+- **验证**：新增 4 组回归测试（fsutil magic 分类表含 btrfs 放行/真实本地目录、config 根推导与 auto 空不致命、scanner 空 roots、reconcile ErrNoRoots 不占扫描态）；`go vet` + `go test ./...` 全绿；linux/amd64 与 linux/arm64 交叉 vet+build 通过；Windows 冒烟实测两条路径：空 roots 服务正常启动、stats/progress 返 roots:0、对账 409 文案正确、浏览器横幅显示（桌面+390px 截图目检无溢出，chips 截断为既有横滑设计）；正常 roots 搜索 tookMs 正常、对账后 2008 文件索引完好未被清空、横幅隐藏。**待真机复验**：重装 v1.4.1 后确认 /vol* 用户目录正常入选；如仍异常，索取 `cat /proc/mounts | grep vol` 与 `stat -f /vol02/1000-1-xxx` 输出确认 fstype。
+
+## 14 v1.4.2 桌面白屏修复：入口改用统一网关（2026-12-07）
+- **故障现象**：fnOS 桌面打开「文件秒搜」窗口，标题/图标正常但内容区纯白，无任何报错（v1.4.1 装机后）。
+- **根因**：旧入口为**端口型 iframe**（protocol=http, port=18099），iframe 直连 `http://NAS-IP:18099`。fnOS 桌面默认 **HTTPS** 访问，浏览器将 HTTPS 页面内的 HTTP iframe 按**混合内容（mixed content）静默拦截**——不显示错误页，呈纯白屏。
+- **修复（官方推荐路径）**：入口改用**统一网关**（developer.fnnas.com/docs/core-concepts/gateway-registration）：`app/ui/config` 声明 `gatewayPrefix=/app/fnFastSearch`、`gatewaySocket=app.sock`、`protocol=""`（port 字段移除，网关入口忽略）；iframe 加载**同域** `https://系统域名/app/fnFastSearch/?embed=1`，fnOS 校验会话后经 unix socket 转发，天然无混合内容问题，且获得网关登录态校验。
+- **配套改动**：① `cmd/main` 启动追加 `-sock "$TRIM_APPDEST/app.sock"`（TCP 保留供直连调试与 checkport 探活）；② `server.go` 网关前缀常量由 `/app/fnsearch` 对齐为 **`/app/fnFastSearch`**（官方要求 /app/{appname}，大小写敏感）；③ socket 监听失败不再 Fatal（TCP 仍可用），监听成功后 chmod 0777 供网关进程连接；④ `install_callback`/`upgrade_callback` 用官方 `TRIM_UID:TRIM_GID` chown target 目录，保证应用用户可创建 app.sock；⑤ 前端零改动（全部相对路径 fetch，挂前缀下自动带前缀；同域后 detectEmbedded 的 parent 判定亦恢复可用）。
+- **验证**：新增 `TestStripGatewayPrefix`（前缀根/子路径/查询串/无前缀/相似前缀/大小写 8 例）；go vet + go test 全绿；本地以 TCP 模拟网关转发路径实测：`/app/fnFastSearch/?embed=1` 页面完整加载、stats/search 相对请求自动带前缀正常返回（2008 文件、tookMs 0.5）、无前缀直连不受影响。**待真机复验**：重装后桌面打开应直接出界面；如仍白屏，浏览器 F12 看 iframe 请求 URL 与控制台报错，并确认服务日志有「unix socket 监听」。
+- **安全口径**：网关负责会话校验并转发 X-Trim-Userid/Isadmin/Username 头；本应用为单用户本机索引工具，暂未做按用户隔离（索引根来自应用级授权目录），不信任客户端传入身份；socket 0777 仅限本机进程可达，风险面为本地。
+
+## 15 v1.5 索引目录可视化管理（2026-12-07）
+- **需求**：设置中新增「索引目录」页——默认索引目录预填进列表，用户可增删改，保存即热生效。
+- **设置模型**：`Settings.Roots []string` 持久化。**nil = 旧库无此字段**（main 用启动推导/授权值回填并落库）；**[] = 用户主动清空**（暂停索引、保留已有数据，不回填）。校验：绝对路径、Clean 后去重、允许空列表；不要求目录存在（暂未挂载/未授权时扫描跳过、UI 标「不可读」）。
+- **热生效**：scanner/monitor 的 roots 改 `atomic.Pointer` 快照（`SetRoots`/`Roots`）；保存时 roots 变更 → 双端原子替换 + `RefreshWatches`（移除旧根 watch、补挂新根整树）+ 触发 `roots-change` diff（补扫新增目录、清理移除目录的旧条目）；monitor 事件处理加 `inRoots` 过滤，丢弃残留 watch 的越界事件。索引根以设置为准，`-roots` 仅作首次预填。
+- **API**：`GET /api/roots` 返回 `{roots:[{path,readable}], candidates:[...]}`；可读性用 Open+Readdirnames 探测（fnOS 未授权目录可能 stat 成功但 readdir 被拒）；候选 = fnOS 授权目录 ∪ 自动探测目录（去掉已在列表中的）。stats/progress 的 roots 计数改读实时快照。
+- **前端**：设置新增「索引目录」页签（六页签：定时扫描/索引目录/过滤条件/排除目录/索引状态/性能监控）：当前列表（可读/不可读标签、逐条移除）、绝对路径输入添加（Enter 快捷）、候选目录一键添加 chips；保存走统一 PUT /api/settings；清空后主页横幅引导添加。
+- **测试**：settings 校验/迁移语义（nil vs []）、scanner 热替换、初始预填去重；全量 vet/test 通过。
+
+## 16 v1.6 索引库紧凑化（2026-12-07）
+- **动机**：百万行实测全库 772MB（772 B/行），千万级推算 7.7GB；dbstat 拆分显示大头是 FTS 自包含表冗余存的正列文本（fts_data 412MB，占 53%），其次是 parent 列与 parent 索引（合计 132MB）。NAS 场景路径文本约占 3/4，是 trigram 索引的主要膨胀源。
+- **方案选型**（10 万行同语料对照，五种结构均验证 `name:"report"` 命中数一致）：A 现状 786 B/行；C 外部内容表 685；G = C + 去 parent 578；I = C + FTS 仅索引 name 435；**H = G + 仅索引 name 328（省 58%，千万级 7.9GB → 3.3GB）**，取 H。`detail=none/col` 已实测排除：trigram 子串查询本质是带引号短语查询，none 报「column queries not supported」、col 报「phrase queries not supported」，**必须 detail=full**。
+- **结构变更**：entries 去掉 parent 列与 idx_entries_parent；fts 改 `fts5(name, tokenize='trigram', content='entries', content_rowid='id')`。
+- **写路径（手工同步，不用触发器）**：外部内容表上 `DELETE FROM fts WHERE rowid=?` 非法，删除必须用 `INSERT INTO fts(fts,rowid,name) VALUES('delete',?,?)` 并带上**原索引值**。upsertEntry 先 `SELECT id,name`：无旧行则 INSERT entries + 取 LastInsertId + INSERT fts；有旧行则 UPDATE entries，**仅当 name 真变了**才摘旧插新（名字不变时零索引开销）。removeWithin 先取齐 id+name 再删，逐行摘除 FTS。
+- **为何弃用触发器**：曾先实现 `entries_fts_ai/ad/au` 三触发器方案，20 万行 A/B 实测发现纯 Go 驱动下触发器开销极大——**触发器 7.2k 行/秒 vs 手工 49k 行/秒（约 6 倍差距）**，且手工方案比 v1.5 老结构（24k 行/秒）还快约 2 倍。故改回手工同步，同步正确性由 `integrity-check` 测试守住。migrateCompact 仍会摘掉库中残留的旧触发器并强制重建索引。
+- **查询语义**：① name 子串（≥3 字、正向、无通配）仍走 trigram，性能不变；② `path:` 一律 `entries.path LIKE '%…%'`（原 ≥3 字走 trigram path 列），**子串语义不变，代价是全扫**；③ `parent:` 改「path 前缀范围扫 + 直接子级过滤」——`[prefix, upper)` 命中 path 唯一索引，upper = prefix 末字节 +1（`/`→`0`、`\`→`]`），直接子级判据 `instr(substr(path, length(prefix)+1), sep)=0`；length/substr 全部在 SQL 内按字符计算，避免 Go 字节数与 SQL 字符数在中文路径上错位；不用 LIKE 前缀是因为默认 LIKE 对 ASCII 大小写不敏感、无法走索引。根目录（`parent:/`）取 prefix=sep。
+- **契约零变更**：`model.Entry.Parent` 保留，scanEntry 用 `filepath.Dir(path)` 派生；API entryView 本就不含 parent 字段，前端与接口无需改动。
+- **迁移 migrateCompact**（必须在 schema.sql 之前）：先摘掉残留触发器与 idx_entries_parent（否则 DROP COLUMN 被拒）→ `ALTER TABLE entries DROP COLUMN parent` → 老 fts（DDL 含 path 或缺 content=）整表 DROP → schema.sql 建新结构 → `INSERT INTO fts(fts) VALUES('rebuild')` 按 entries 现值重灌 → **VACUUM 回收空页**（DROP COLUMN 与旧 FTS 留下的自由页不 VACUUM 文件不会变小）。全新库不触发该路径。
+- **实测（100 万行合成 NAS 语料，平均 path 56.6B / name 18.6B）**：
+  - **体积**：v1.5 老库 595.0MB（620 B/行，千万级推算 6.20GB）→ 迁移后 **257.6MB（269 B/行，千万级推算 2.69GB），省 56.7%**；迁移耗时 15s，1000000 文件 / 2240 目录零丢失，FTS `integrity-check` 通过。量体积前均强制 `wal_checkpoint(TRUNCATE)`，避免把 WAL 未回收页算进去。
+  - **dbstat 拆分（迁移后）**：entries 101.8MB、path 唯一索引 63.6MB、fts_data 42.8MB、size/mtime/kind 索引合计 39.2MB、fts_docsize 9.6MB、fts_idx 0.1MB。
+  - **查询（取前 100 条）**：选择性子串 `report_000120` **4ms**（trigram 主路径未退化）；`报告`（2 字走 LIKE）676ms；`path:部门03` 834ms、`path:共享资料` 829ms（原走 trigram path，现全扫，**H 档已知代价**）；`ext:pdf` 947ms；`*报告*` 734ms；`size:>1gb` 397ms；`path:/vol01 regex:^report` 665ms；`file size:>1gb ext:pdf` 1.54s。
+  - **parent: 等价性**：四组断言全通过（根 20 / 共享资料 10 / 部门03 10 / 项目07 500），去掉直接子级过滤的「仅前缀」对照分别为 1002240 / 50110 / 5010 / 500，证明过滤生效；EXPLAIN QUERY PLAN 显示 `SEARCH e USING COVERING INDEX sqlite_autoindex_entries_1 (path>? AND path<?)`，确认走索引而非全扫。
+  - **写入吞吐（20 万行、同口径 raw 批量、交替两轮）**：v1.5 结构 24k 行/秒（116.0MB）→ v1.6 手工同步 **49k 行/秒（52.1MB）**，快约 2 倍且省 55%；触发器方案仅 7.2k 行/秒。v1.6 **真实生产写路径**（`Open` + `Apply` 批量，含每行一次旧值 SELECT）：20 万行约 **21k 行/秒**；100 万行全量建库 **1m39s（约 10k 行/秒**，规模增大后 B 树/页分裂开销上升），产物 271.0MB（284 B/行），`integrity-check` 通过。
+  - **真实 v1.5 库升级冒烟**（2012 文件 / 6 目录）：迁移后数据完好，`f0.dat`、`path:docs`、`path:bulk`、`parent:…\docs`、`parent:…\roots`、`*.dat`、`ext:dat`、`file path:docs` 八组查询命中数全部正确，tookMs ≤ 2.6ms；网页界面渲染、结果列表与侧栏计数正常。
+- **升级成本与可观测性**：迁移在 `Open` 内、监听端口之前完成，百万行约 15s，千万行推算数分钟。已加进度日志（`[store] 旧库紧凑化迁移中…` / `[store] 紧凑化迁移完成，耗时 X`，经 `SQLite.Logf` 钩子由 main 注入 `log.Printf`），避免长时间无输出被误判为启动卡死。
+- **测试**：`TestCompactMigrationFromV15` 还原真实 v1.5 结构（entries 带 parent + 自包含 fts(name,path)）→ 迁移 → `integrity-check` 校验 FTS 与 entries 完全一致 → 检索语义（name 子串/中文/path:/parent:）→ 迁移后增删仍同步；`TestRenameKeepsFtsInSync` 专攻手工同步最易错的改名/删除分支（同路径改 name，旧词必须不再命中，两次 `integrity-check`）；`TestParentSemantics` 覆盖中文目录、深层只命中直接子级、取反、叠加类型限定（根目录与尾分隔符两例仅在 `/` 平台跑，Windows 下 `\` 结尾会被解析器当转义前缀拒绝）。全量 vet/test 全绿，linux/amd64 与 linux/arm64 交叉编译通过。
+
+## 17 v1.7 查询与写入提速（2026-12-07）
+- **原则**：不新增列/索引、不改变默认 API 与搜索语义，保住 v1.6 H 档体积成果。所有 trigram 前置条件都只是「必要子串」，最终仍由原 LIKE/通配条件逐行验证。
+- **ext: 前置收敛**：正向扩展名查询把 `.pdf`、`.jpg` 等必要子串组成 FTS OR 组，再做原后缀 LIKE；多扩展名中只有全部达到 trigram 下界才启用，含单字符扩展名时整组回退。目录名带 `.PDF`、大小写混合、`.pdf.tmp` 伪后缀均有回归测试。
+- **通配前置收敛**：从 `* ?` 分段中取最长固定片段，≥3 字时先走 name trigram，再执行完整 LIKE；例如 `*report_0001*` 不再全库扫描。短固定片段和负向条件仍走原路径。
+- **固定 FTS 连接顺序**：SQLite 普通 JOIN 在叠加 size/mtime 时可能把 entries 选为外层，导致逐行调用 FTS MATCH；本轮 EXPLAIN 实测该错误计划让 20 万行复合查询达到 20–22s。改为 `fts CROSS JOIN entries` 固定 FTS 先收敛、再按 rowid 回表，EXPLAIN 为 `SCAN fts … :M1` + `SEARCH e USING INTEGER PRIMARY KEY`。
+- **侧栏聚合**：仅在「已有 trigram 收敛 + 未选侧栏」时，将 Kinds/Times 合并为一次按 kind 分组聚合。曾对所有查询合并，但全库无过滤从约 66–91ms 退化到约 230ms，故全库、短词、path: 等大候选场景保留原两查询路径。
+- **分页去重**：`/api/search` 新增可选 `withTotal=0`，仅用于前端「加载更多」；非 regex 查询跳过已知总数的 `count(*)`，响应 `total=-1`，前端沿用首页 total。缺省请求仍返回精确总数；regex 为得到精确总数仍走原全过滤路径。加载更多也不再刷新条件未变的 facets。
+- **批量写库**：Apply/Reconcile 在一个事务内按需复用预编译语句（小批次只准备实际用到的语句）；扫描批次 512→2048（进度仍按批刷新，64 批 channel 上限不变）。upsert 改查 id/name/is_dir/size/mtime/kind，完全相同直接返回，避免重启后的启动全量把未变行全部 UPDATE。子树删除改 `DELETE…RETURNING id,name`，语句结束后按原索引值同步 FTS，不再逐行 DELETE entries。
+- **20 万行同语料 A/B（取前 100 条，每例 3 轮）**：所有查询 total 与 facets digest 均一致。
+  - `*report_0001*`：基线中位数约 **140ms → 2.1ms**；`file size:>1gb ext:pdf`：**1136ms → 164ms（约 6.9 倍）**；`ext:jpg;png`：258ms → 166ms。
+  - `ext:pdf` 侧栏：**329ms → 90ms（约 3.7 倍）**；无过滤侧栏约 68ms → 64ms，无退化；path:/短词保持原路径。
+  - 新数据写入：v1.6 512 批次约 **6.5–7.0k 行/秒**；预编译后 512 批次约 **8.4k**，2048 批次约 **11.5k 行/秒（总体约 1.6–1.8 倍）**。相同 20 万行重复全量落库 **11.2s → 4.1s（约 2.7 倍）**，后者只做读取比对、不产生逐行 UPDATE。
+  - 选择性子串 `report_000120` 仍为约 2ms；数据库 schema 与 FTS 行数不变，`integrity-check` 通过。
+- **界面收尾**：桌面结果表头与数据行的四列改按 `minmax(0, …fr)` 分配剩余宽度，避免百分比列合计 100% 后再叠加列间距和内边距造成页面横向溢出；大小与修改时间单元格允许收缩并在必要时省略显示，移动端双行布局不变。
+- **验证**：新增大小写/目录扩展名/伪后缀/混合长短扩展名/长通配/SkipTotal/API 参数回归；全量 go vet、go test 与 linux/amd64、linux/arm64 交叉编译通过。**剩余已知瓶颈**：path:、1–2 字短词、纯短片段通配和裸 regex 仍需全扫；若进一步提速需新增索引或独立倒排结构，会重新增加体积，不在本轮无体积代价范围内。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据

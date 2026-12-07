@@ -1,0 +1,26 @@
+{
+  ".url": {
+    "fnFastSearch.main": {
+      "title": "文件秒搜",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/fnFastSearch",
+      "gatewaySocket": "app.sock",
+      "url": "/app/fnFastSearch/?embed=1",
+      "allUsers": true,
+      "feature": {
+        "app": {
+          "navigationStyle": "custom",
+          "navigationBarTextStyle": "white",
+          "navigationBarBackgroundColor": "2563eb",
+          "statusBarStyle": "default",
+          "backgroundColor": "ffffff",
+          "pageOrientation": "auto",
+          "desktopMode": "auto",
+          "hideCopyLink": false
+        }
+      }
+    }
+  }
+}

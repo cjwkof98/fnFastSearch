@@ -1,0 +1,9 @@
+#!/bin/bash
+# 升级后：确保新版本可执行权限；target 目录归应用用户（app.sock 创建）；索引库结构由应用自身兼容处理
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+chmod +x "$APPDEST/bin/fnsearch" 2>/dev/null
+if [ -n "${TRIM_UID:-}" ] && [ -n "${TRIM_GID:-}" ]; then
+  chown "$TRIM_UID:$TRIM_GID" "$APPDEST" 2>/dev/null
+fi
+exit 0

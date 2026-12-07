@@ -22,7 +22,9 @@ type Facets struct {
 // ReconcileSummary 每日对账的增量结果。
 type ReconcileSummary struct {
 	Scanned  int // 本次全量扫到的条目数
-	Upserted int // 新增或变更的行数
+	Upserted int // 新增或变更的行数（= Added + Changed）
+	Added    int // 其中新增行
+	Changed  int // 其中字段变更行
 	Deleted  int // 索引中存在、磁盘上已不存在的行数
 }
 

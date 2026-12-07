@@ -1,0 +1,9 @@
+#!/bin/bash
+# 卸载后：默认保留索引库与设置，便于重装后免重建；如需彻底清理可手动删除数据目录
+set -u
+APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
+PKGVAR="${TRIM_PKGVAR:-$(dirname "$APPDEST")/var}"
+if [ -d "$PKGVAR" ]; then
+  echo "已保留索引数据目录：$PKGVAR（可手动删除）"
+fi
+exit 0
