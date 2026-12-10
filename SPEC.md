@@ -231,7 +231,7 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
   - **改动**：底部状态栏右侧新增 `#ver2`（`.verline`，11.5px 弱化色），初始化时从 `#ver` 同步文本，单一版本源；独立模式顶栏版本号保留。移动端 kbdline 隐藏但 verline 不受影响。
   - **验证**：node 语法、DOM id 对账（missing none）；playwright 冒烟 3 项全过、0 控制台错误（内嵌模式顶栏隐藏而 ver2 可见、独立模式两处一致、移动端可见）；`go vet`/`go test -count=1` 全绿。
   - **产物**：`dist/fnFastSearch-0.8.2-x86.fpk`（4,909,193 字节，SHA-256 `CAABB81DA41A0B054FFB02D6AD97419B4F45D7FCD1A2EA9BBB505451CF9367F7`）；包内校验：x86-64 ELF、manifest 0.8.2、micro_app=true、9 脚本 0755+LF 无 BOM、内嵌 www 含 ver2 标记、ui url 不变。
-  - **状态**：本地交付；是否提交/推送/发布待用户确认。
+  - **状态**：已发布（2026-12-10，用户确认）。提交 `aa4a8fd` 推送 main；Release v0.8.2（id 476748480）指向同一提交，附件 state=uploaded、平台 digest 与本地 SHA-256 一致；发布前隐私扫描零命中。真机装机复验待做。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
