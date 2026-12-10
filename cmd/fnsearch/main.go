@@ -9,6 +9,13 @@
 // v0.6：外部内容 FTS + 去 parent 冗余，索引库紧凑化。
 // v0.7：trigram 前置收敛、固定连接顺序、批量预编译与分页去重复计数。
 // v0.7.1：修复未授权首启固化空目录，授权后可自动回填。
+// v0.7.3：官方 openFileManager 语义为「按目录打开」，文件点击改传父目录；附 ?probe=1 定位能力探测面板（验证用）。
+// v0.7.4：取证版——解析 Ds 依赖（跳转/路径解析/路由枚举）、按源码内容扫描宿主导出、抓 bundle 搜选中参数，并支持自定义 params/query 跳转。
+// v0.7.5：取证分阶段化——即时输出与单步容错、fetch 超时、仅依赖秒回模式、静默异常捕获（修复点⑧无反应）。
+// v0.7.6：深度取证——枚举按内容识别、FileManager chunk 宽上下文搜索、导航 chunk 导出清单、指定导出带 selectedPath 试跳转。
+// v0.7.7：链路追踪——Ft 调用点、import 映射、openAppFromCommand 定义、路由 chunk params、RuntimeProvider 剩余导出；⑭支持 main。
+// v0.7.8：实证跳转——⑯调 openAppFromAnchor(ws) 带 selectedPath 试选中；⑰扫跳转导出/命令枚举/Ft 全量调用点。
+// v0.8.0：交互定稿——文件单击定位（打开所在目录）、双击打开文件、行内打开/详情按钮；取证结论：飞牛无外部选中入口，全走官方接口；探测面板与取证代码整段移除。
 package main
 
 import (

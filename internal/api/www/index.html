@@ -116,7 +116,7 @@ body{
 .right{flex:1;display:flex;flex-direction:column;min-width:0}
 .thead{
   height:38px;flex:none;background:var(--head);border-bottom:1px solid var(--line);
-  display:grid;grid-template-columns:minmax(0,28fr) minmax(0,44fr) minmax(0,9fr) minmax(0,19fr);grid-template-areas:"nm pt sz mt";align-items:center;
+  display:grid;grid-template-columns:minmax(0,26fr) minmax(0,40fr) minmax(0,9fr) minmax(0,17fr) auto;grid-template-areas:"nm pt sz mt op";align-items:center;
   padding:0 6px 0 8px;gap:10px;
 }
 .thead .th{font-size:12.5px;font-weight:600;color:var(--sub);cursor:pointer;
@@ -124,12 +124,13 @@ body{
 .thead .th:hover{color:var(--txt)}
 .thead .th.nosort{cursor:default}
 .thead .th.sz{justify-content:flex-end}
+.thead .th.op{grid-area:op;cursor:default}
 .thead .th .arr{font-size:10px;color:#c0c0c0}
 .thead .th .arr.on{color:var(--accent)}
 .list{flex:1;overflow-y:auto;padding:4px 6px 10px 8px}
 .row{
-  display:grid;grid-template-columns:minmax(0,28fr) minmax(0,44fr) minmax(0,9fr) minmax(0,19fr);grid-template-areas:"nm pt sz mt";align-items:center;
-  height:36px;gap:10px;padding:0 6px 0 2px;border-radius:6px;cursor:pointer;
+  display:grid;grid-template-columns:minmax(0,26fr) minmax(0,40fr) minmax(0,9fr) minmax(0,17fr) auto;grid-template-areas:"nm pt sz mt op";align-items:center;
+  height:36px;gap:10px;padding:0 6px 0 2px;border-radius:6px;cursor:pointer;user-select:none;
 }
 .row:hover{background:#eef3fd}
 .row.on{background:var(--sel)}
@@ -143,6 +144,11 @@ body{
 .szcell,.mtcell{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .szcell{color:var(--sub);font-size:12px;text-align:right;white-space:nowrap;grid-area:sz}
 .mtcell{color:var(--sub);font-size:12px;white-space:nowrap;grid-area:mt}
+/* v0.8.0 行内操作：打开 / 详情（移动端无双击，按钮是等效入口） */
+.opcell{display:flex;align-items:center;gap:6px;grid-area:op;justify-content:flex-end}
+.opbtn{height:24px;padding:0 9px;border:1px solid #d7dee9;border-radius:6px;background:#fff;
+  color:var(--sub);font-size:11.5px;cursor:pointer;white-space:nowrap;flex:none}
+.opbtn:hover{border-color:var(--accent);color:var(--accent);background:#f0f5ff}
 .morebtn{
   display:block;margin:12px auto;padding:6px 24px;border:1px solid var(--line);background:#fff;
   border-radius:8px;color:var(--sub);cursor:pointer;font-size:12.5px;
@@ -378,10 +384,12 @@ h4.sec:first-of-type{margin-top:0}
   .searchbtn{width:84px}
   .hint{display:none}
   .row{
-    grid-template-columns:1fr auto;
-    grid-template-areas:"nm sz" "pt mt";
+    grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-areas:"nm sz op" "pt mt mt";
     height:auto;padding:8px 6px 8px 2px;row-gap:3px;
   }
+  .opcell{gap:5px}
+  .opbtn{height:26px;padding:0 8px}
   .namecell{grid-area:nm;min-width:0}
   .pathcell{grid-area:pt;font-size:11.5px;opacity:.85}
   .szcell{grid-area:sz;font-size:11.5px}
@@ -423,7 +431,7 @@ h4.sec:first-of-type{margin-top:0}
   <div class="top">
     <div class="logo">S</div>
     <b>fnFastSearch 文件秒搜</b>
-    <span class="ver" id="ver">v0.7.1</span>
+    <span class="ver" id="ver">v0.8.0</span>
     <div class="spacer"></div>
     <div class="iconwrap">
       <button class="iconbtn" id="setbtn" title="设置">
@@ -502,6 +510,7 @@ h4.sec:first-of-type{margin-top:0}
         <div class="th nosort">路径</div>
         <div class="th sz" data-k="size">大小 <span class="arr" id="a-size">⇅</span></div>
         <div class="th" data-k="mtime">修改时间 <span class="arr" id="a-mtime">⇅</span></div>
+        <div class="th nosort op"></div>
       </div>
       <div class="list" id="list"></div>
     </div>
@@ -511,7 +520,7 @@ h4.sec:first-of-type{margin-top:0}
     <span class="st" id="statMain">输入关键词后点击「搜索」或按 Enter</span>
     <span class="st">· 最近索引 <b id="lastIdx" title="">—</b></span>
     <div class="spacer"></div>
-    <span class="st kbdline"><span class="kbd">Enter</span> 搜索 · <span class="kbd">Esc</span> 清空</span>
+    <span class="st kbdline"><span class="kbd">Enter</span> 搜索 · <span class="kbd">Esc</span> 清空 · 单击定位 / 双击打开</span>
   </div>
 </div>
 
@@ -912,12 +921,14 @@ async function doSearch(append){
     lastTook = typeof j.tookMs === "number" ? j.tookMs : -1;
     const kw = plainKeyword(raw);
     const html = j.items.map(it => {
-      const action = it.isDir ? "点击打开文件夹" : "点击定位到所在目录";
+      const action = it.isDir ? "点击打开文件夹" : "单击定位所在目录 · 双击打开文件";
+      const ops = it.isDir ? "" : `<button class="opbtn" data-op="open" title="直接打开/预览文件">打开</button><button class="opbtn" data-op="detail" title="查看文件详情">详情</button>`;
       return `<div class="row" data-path="${esc(it.path)}" data-dir="${it.isDir?1:0}" title="${action}">
         <div class="namecell">${icon(it.kind)}<span class="nm" title="${action}">${hlName(it.name, kw)}</span></div>
         <div class="pathcell" title="${esc(it.path)}">${midTrunc(it.path)}</div>
         <div class="szcell">${it.isDir ? "" : fmtSize(it.size)}</div>
         <div class="mtcell">${fmtTime(it.mtime)}</div>
+        <div class="opcell">${ops}</div>
       </div>`;
     }).join("");
     if (!append) $("list").innerHTML = "";
@@ -973,6 +984,18 @@ function parentOf(p){
   const i = s.lastIndexOf("/");
   return i <= 0 ? "/" : s.slice(0, i);
 }
+/* 宿主桌面主模块（未公开接口，逆向所得）：必须在宿主 realm 中 import，
+   才能与桌面共享同一个模块实例和事件总线；失败时清空缓存以便重试。 */
+function getHostModule(){
+  if (!hostModulePromise) {
+    let src;
+    /* 读取宿主 document 同时完成同源检查；跨域会在这里抛出异常。 */
+    try { src = hostMainSrc(); } catch (e) { return Promise.reject(e); }
+    hostModulePromise = window.parent.eval("import(" + JSON.stringify(src) + ")")
+      .catch(e => { hostModulePromise = null; throw e; });
+  }
+  return hostModulePromise;
+}
 async function openFnOSDirectory(path){
   if (openingHost) return;
   let target = String(path || "");
@@ -984,27 +1007,48 @@ async function openFnOSDirectory(path){
   }
   openingHost = true;
   try {
-    const host = window.parent;
-    /* 读取宿主 document 同时完成同源检查；跨域会在这里抛出异常。 */
-    const scripts = Array.from(host.document.scripts);
-    if (!hostModulePromise) {
-      const src = scripts.map(s => s.src).find(s => /\/assets\/index-[^/]+\.js(?:[?#].*)?$/.test(s));
-      if (!src) throw new Error("未找到飞牛桌面主模块");
-      /* 必须在宿主 realm 中加载，才能与桌面共享同一个模块实例和事件总线。 */
-      hostModulePromise = host.eval("import(" + JSON.stringify(src) + ")").then(m => {
-        if (typeof m.Ds !== "function") throw new Error("当前飞牛版本缺少目录打开接口");
-        return m;
-      });
-    }
-    const m = await hostModulePromise;
+    const m = await getHostModule();
+    if (typeof m.Ds !== "function") throw new Error("当前飞牛版本缺少目录打开接口");
     m.Ds(target);
   } catch (e) {
-    hostModulePromise = null;
     console.error("[fnFastSearch] 调起飞牛文件管理器失败", e);
     toast("无法调起飞牛文件管理器，请检查系统版本");
   } finally {
     openingHost = false;
   }
+}
+
+/* ============ 官方 SDK（@trimjs/web-app 0.7.0，内嵌同源 ESM） ============
+   0.7.2–0.7.8 真机取证结论：飞牛当前版本没有「打开目录并选中文件」的外部入口
+   （openFileManager 语义是把传入路径当目录打开；内部跳转/命令枚举均无定位能力）。
+   故 v0.8.0 定稿交互：文件单击定位（打开所在目录）、双击打开文件、行内按钮直达打开/详情；
+   全部走官方已验证接口，SDK 不可用 / 独立浏览器 / 初始化超时则回退旧 Ds 目录接口。 */
+let trimSdkPromise = null;
+function getTrimSdk(){
+  if (!trimSdkPromise) {
+    trimSdkPromise = import("./sdk/trim-web-app.js").then(async m => {
+      const sdk = new m.TrimApp({ appName: "fnFastSearch", debug: true });
+      await Promise.race([
+        sdk.ready(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("SDK 初始化超时")), 4000))
+      ]);
+      return sdk;
+    }).catch(e => { trimSdkPromise = null; throw e; });
+  }
+  return trimSdkPromise;
+}
+async function openViaOfficial(dir){
+  const sdk = await getTrimSdk();
+  if (sdk.isStandaloneWeb) throw new Error("独立浏览器无宿主");
+  await sdk.openFileManager(dir);
+}
+
+/* 宿主桌面主模块地址（getHostModule 依赖；读取宿主 document 同时完成同源检查） */
+function hostMainSrc(){
+  const scripts = Array.from(window.parent.document.scripts).map(s => s.src).filter(Boolean);
+  const src = scripts.find(s => /\/assets\/index-[^/]+\.js(?:[?#].*)?$/.test(s));
+  if (!src) throw new Error("未找到飞牛桌面主模块 script");
+  return src;
 }
 
 /* ============ 清空（Esc） ============ */
@@ -1047,14 +1091,65 @@ function syncSortUI(){
   });
 }
 
-/* ============ 事件 ============ */
+/* ============ 结果行交互（v0.8.0 定稿） ============
+   单击文件：延迟 250ms 打开所在目录（给双击让路）；双击：取消单击、直接打开文件。
+   文件夹单击即打开自身；行内「打开/详情」按钮不经过延迟，移动端靠按钮等效双击。 */
+let clickTimer = null;
+function cancelClickTimer(){ if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; } }
+async function openDir(dir){
+  try {
+    await openViaOfficial(dir);
+    console.debug("[fnFastSearch] 官方 openFileManager 已调用", dir);
+  } catch (err) {
+    console.warn("[fnFastSearch] 官方接口不可用，回退旧目录接口", err);
+    if (window.parent !== window) toast("官方接口不可用，已用备用方式打开目录");
+    openFnOSDirectory(dir);
+  }
+}
+async function openFileEntry(full){
+  try {
+    const sdk = await getTrimSdk();
+    if (sdk.isStandaloneWeb) throw new Error("独立浏览器无宿主");
+    await sdk.openFile(full);
+  } catch (err) {
+    console.warn("[fnFastSearch] 打开文件失败，回退打开所在目录", err);
+    toast("无法直接打开文件，已改为打开所在目录");
+    openDir(parentOf(full));
+  }
+}
+async function showFileEntryDetails(full){
+  try {
+    const sdk = await getTrimSdk();
+    if (sdk.isStandaloneWeb) throw new Error("独立浏览器无宿主");
+    await sdk.showFileDetails([full]);
+  } catch (err) {
+    console.warn("[fnFastSearch] 详情面板不可用", err);
+    toast("当前环境无法显示文件详情");
+  }
+}
 $("list").addEventListener("click", e => {
   if (e.target.closest(".morebtn")) return;
   const row = e.target.closest(".row[data-path]"); if (!row) return;
   document.querySelectorAll("#list .row.on").forEach(x => x.classList.remove("on"));
   row.classList.add("on");
   const isDir = row.dataset.dir === "1";
-  openFnOSDirectory(isDir ? row.dataset.path : parentOf(row.dataset.path));
+  const full = row.dataset.path;
+  cancelClickTimer();
+  const op = e.target.closest(".opbtn");
+  if (op) {
+    if (op.dataset.op === "open") openFileEntry(full);
+    else showFileEntryDetails(full);
+    return;
+  }
+  if (isDir) { openDir(full); return; }
+  clickTimer = setTimeout(() => { clickTimer = null; openDir(parentOf(full)); }, 250);
+});
+$("list").addEventListener("dblclick", e => {
+  if (e.target.closest(".morebtn") || e.target.closest(".opbtn")) return;
+  const row = e.target.closest(".row[data-path]"); if (!row) return;
+  cancelClickTimer();
+  if (row.dataset.dir === "1") return;   // 文件夹单击已打开
+  openFileEntry(row.dataset.path);
 });
 $("gobtn").onclick = () => { curCustom = -1; doSearch(false); };
 $("q").addEventListener("keydown", e => {

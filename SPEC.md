@@ -146,6 +146,82 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
 - **验证**：新增首启空目录语义、完整「未授权首启→保存→授权→回填」SQLite 回归及用户清空保护表驱动测试；`go test ./...`、`go vet ./...` 全绿。x86 FPK 实测：4,916,804 字节，SHA-256 `078F5E174D48719521D1BABB1EA7347728C77F9589DD3C6345E28D9173E6DE35`；manifest=0.7.1/x86，ELF `e_machine=62`，二进制与九个 cmd 脚本均 0755、脚本全部 LF，二进制包含新回填标记，页面版本为 v0.7.1。
 - **待真机复验**：覆盖安装后确认服务已启动，并完成 fnOS 数据访问授权；授权重启应出现日志「检测到授权目录，索引目录已自动回填」，随后启动全量扫描。
 
+## 19 v0.7.2–0.8.0 文件定位能力验证与交互定稿（2026-12-09 取证，2026-12-10 定稿）
+- **目标**：点击文件结果时，在飞牛文件管理器中打开所在目录**并选中该文件**（原实现只能打开目录）。
+- **原实现**：前端在宿主 realm 中 `import('/assets/index-*.js')`，调用未公开导出 `m.Ds(目录)`；只接受目录、无选中参数，飞牛升级易失效。
+- **官方能力**：`@trimjs/web-app` 0.7.0（自包含 ESM，已内嵌 `internal/api/www/sdk/trim-web-app.js`）提供 `openFileManager(path)`、`openFile(path)`、`showFileDetails(paths, options)`；manifest 需 `micro_app=true`，页面路由类接口无需 api-scope。
+- **0.7.2 真机结论（方案不成立）**：`openFileManager` 的语义是「把传入路径**当作目录**打开」，传文件完整路径会被当成文件夹；官方未提供「选中文件」参数。
+- **0.7.3 处理**：点击文件改传父目录（消除 0.7.2 回归，文件夹仍传自身）；新增定位能力探测面板，逐个对比官方 `openFileManager`(父目录/完整路径)、桥接 `openFileManagerApp`、`showFileDetails`、`openFile`、内部 `Ds`(完整路径/父目录)，并导出宿主模块疑似相关导出与源码片段，用于确定最终方案。桌面入口 URL 固定为 `?embed=1`，无法附加参数，故验证版在内嵌模式下于右下角常驻「定位探测」入口（`?probe=1` 可直接展开面板）。
+- **状态**：验证包，未提交、未发布；探测面板为临时入口，定稿后移除。
+- **0.7.3 真机取证结论（fnOS 1.2.1202，同源 iframe，桥接已连通）**：
+  - `Ds` 源码证实它只是路由跳转封装：`gQ(Q.FileManager, key, {params:{key, path: 去掉开头 / 的路径}})`，**不含任何选中/高亮参数**；第二参数仅 `{isAdmin}`。传文件完整路径实测**只打开目录、不选中文件**。
+  - 官方 `openFileManager(文件完整路径)` 被当作目录（0.7.2 异常）；`openFileManager(目录)` 正常。
+  - **`showFileDetails([文件])` 可用**：弹出该文件详情面板；**`openFile(文件)` 可用**：直接打开/预览文件。
+  - 宿主 bundle 已压缩，1167 个导出名均为短标识符，按名字过滤无效；如需继续找「选中」能力，只能按源码内容扫描 `gQ`/文件管理器视图的 params 读取（未公开、升级易失效，尚未开展）。
+  - **结论**：现有公开与内部接口均不提供「打开目录并选中文件」。可选定稿方向为交互分层（单击定位目录 + 双击/按钮 `openFile` + 详情按钮 `showFileDetails`），或继续逆向取证。
+- **0.7.4 取证版（用户选择继续逆向）**：探测面板升级为取证工具，思路是「Ds 只是封装，底层跳转函数可能接受更多 params」：
+  - **依赖解析**：用正则从 `Ds.toString()` 动态提取跳转函数、路径解析函数、路由枚举、键枚举四个标识符名（不写死 `gQ/uQ/Q/ZZ`，飞牛改名也能跟上），再尝试从宿主模块导出中取到它们；压缩 bundle 的导出名通常就是内部名，故有较大概率可直接调用。
+  - **内容扫描**：宿主 1167 个导出名均为短标识符，按名字过滤无效；改为遍历导出的**函数源码/对象浅层值**，命中 `FileManager|AllFiles|selectFile|selectedPath|reveal|locateFile` 即输出片段（上限 24 条）。
+  - **bundle 取证**：同源 `fetch` 主 bundle 文本，按 24 组关键字（selectFile/selectedPath/params.select/query.select/scrollIntoView 等）与 `params|query` 解构正则输出计数+片段；同时提取 chunk 引用名单，自动抓取名字含 file/manager/explorer/folder 的前 3 个 chunk 同样搜索；另提供「指定 chunk」手动抓取入口。输出上限 90000 字符，超出截断并提示分块。
+  - **现场试参数**：解析成功后可绕过 Ds 直接调跳转函数，把用户填写的 JSON 合并进 `params`（⑨）或作为 `query`（⑩），路径仍传父目录，用于验证候选选中参数是否生效。
+  - **边界**：全部取证在用户本机浏览器内完成，不外发任何数据；输出仅含宿主代码片段，不含凭据。取证面板为临时入口，定稿后整段移除。
+- **0.7.5 修复「点⑧没反应」**：真机点击全量取证无任何输出。本地基准测试先排除正则回溯爆炸（8MB 合成压缩文本上 `params/query` 解构正则仅 13ms、线性 indexOf 2ms），故判定为**单步异常被静默吞掉**或**抓 bundle 的 fetch 无超时一直挂起**（按钮置灰后无输出）。改为：
+  - **分阶段执行器** `stage(name, fn)`：每步先输出「▶ 开始」，结束输出「✔ 耗时」或「✘ 失败 + stack 前三行」，阶段间 `setTimeout(0)` 让出主线程保证渲染；单步失败不中断后续阶段。
+  - **网络超时**：`fetchText(url, ms)` 用 `AbortController` 限时 10s，主 bundle 与每个 chunk 各自计时，失败仅结束 bundle 分支、依赖段仍可用。
+  - **秒回模式**：新增「⑧快」按钮（`probeForensics(false)`），只取宿主模块 + 解析 Ds 依赖 + 内容扫描导出，不抓任何网络资源，确保关键证据先拿到。
+  - **静默异常可见化**：按钮 handler 外层 try/catch 记录异常；面板启用时注册 `error` 与 `unhandledrejection` 监听，把页面错误与未处理 Promise 异常写进诊断输出（‼ 行）。
+  - **扫描健壮性**：`scanExports` 逐个导出 try/catch 并统计已扫描数与读取异常数；单阶段输出上限 20000 字符、总输出上限 90000 字符，超出截断并提示分块。
+- **0.7.5 真机取证结论（fnOS 1.2.1202，突破性进展）**：
+  - 分阶段修复生效：抓 bundle 16ms、关键字搜索 29ms、chunk 提取 27ms，全部 ✔。
+  - **内部名 ≠ 导出名**：按 `Ds` 源码解析出的 `Q`/`ZZ` 在导出中取到的是错的对象（`Q` 是数字枚举）；按内容扫描确认真正的路由枚举导出是 `zs`（值含 `trim.file-manager`），键枚举是 `Js`（值含 `all-files`）。`gQ`/`uQ` 未在导出中取到。
+  - **★ 选中能力实锤**：`FileManager.App-*.js` chunk 中存在 `selectedPath` → `J()` 规范化 → `rowSelection:{[path]:true}` 的完整链路，即文件管理器内部本就支持「打开目录 + 选中某行」；`Ft` 回调以 `{selectedPath:e.path}` 调用定位。**尚未确认 `selectedPath` 是否从路由 params 读入**——这是能否从外部传入的最后一环。
+  - 另发现跳转函数第三参可为空字符串（`Nn(yi.AllFileManager, z.AllFiles, "")`），签名可能是 `string | {params, query}` 的灵活形式。
+- **0.7.6 深度取证版（本轮）**：
+  - **枚举按内容识别**：新增 `findEnums(m)`，遍历导出对象的 JSON，按 `"FileManager":"trim.…"` / `"AllFiles":"all-files"` 识别路由/键枚举，不再依赖内部名；`depsText` 同步输出内容识别结果（优先）。
+  - **⑬ 深度取证** `deepForensics()`：对 `(ALL)FileManager.App-*` chunk 做 ±700 字符宽上下文搜索（selectedPath / rowSelection / 跳转调用 / params 读取 / 路由参数钩子 / locate·reveal / openFileManager，每模式最多 2 处）；从主 bundle 提取导航类 chunk（navigation / open-app / route-map / openDefaultApps / appview / FileManagerRuntimeProvider / ContentsTabsV2，不写死 hash），在宿主 realm `import` 后列出导出函数源码（≤400 字符、前 30 个），用于找到接受 `(路由, key, {params})` 的跳转函数导出。
+  - **⑭ 指定导出试跳转** `probeChunkCall()`：填 chunk 名 + 导出名即可调用；参数留空自动生成模板 `[路由, key, {params:{key, path:父目录去斜杠, selectedPath:文件去斜杠, …额外params}}]` 并回填输入框供修改重试；错误导出名/非法 JSON 均有 ✘ 提示。
+  - **验证**：node 语法检查、DOM id 对账（missing none）、⑬⑭ handler 接线；playwright mock 冒烟通过——`findEnums` 在含干扰数字枚举 `Q` 的模块中正确识别 `zs`/`Js`；⑬ 分阶段输出宽上下文与导航导出清单；⑭ 自动模板含去斜杠 `selectedPath` 且真实调用到 mock 跳转函数、错误导出名 ✘ 可见。`go vet` / `go test -count=1` 全绿。
+  - **产物**：`dist/fnFastSearch-0.7.6-x86.fpk`（4,917,497 字节，SHA-256 `3E3F2FF3354383EE2F43F1DC27994BBB5CBA8F455CA037E5984CC3B536F56B47`）；包内校验：x86-64 ELF、manifest 0.7.6、micro_app=true、os_min 1.2.0、9 个 cmd 脚本 0755+LF 无 BOM、二进制含 0.7.6 取证标记。
+  - **状态**：取证包，未提交、未推送、未发布；待真机⑬⑭回传后定稿（若 `selectedPath` 可由 params 驱动则实现选中，否则回落交互分层），定稿后整段移除探测面板。
+- **0.7.6 真机取证结论（fnOS 1.2.1202）**：
+  - 枚举内容识别生效：`zs`（路由）/`Js`（键）正确取到，⑬全阶段 ✔。
+  - **`selectedPath` 不是从路由 params 读的**：FileManager.App-DBXTymFt.js（247,537 字符）内「params 读取」「路由参数钩子」「locate/reveal」「openFileManager」模式全部零命中。选中链路为内部回调 `Ft(e) → wf(e) 取目录 → At(目录, {selectedPath:e.path}) → j({rowSelection, anchorId, rangeFocusId})`；`Ft` 的触发源在 ±700 窗口外，尚未确认。
+  - **跳转函数实锤为 `openAppFromCommand(route, key, {params})`**：FileManager.App 内 9 处调用（外部存储/远程连接等 tab 均用它跳转）；它由 hook（`B()`/`qe()`/`ot()`）提供，底层函数（Ds 里的 `gQ`、openDefaultApps 里的 `at`）未直接导出。
+  - `navigation-BookUVKm.js` / `route-map-gZ8R5JTN.js` 是登录/oppo 业务路由（redirectTo/routeMap），与应用导航无关，排除；`appview` 是 iframe 应用封装，排除。
+  - `FileManagerRuntimeProvider-BFv91U_n.js` 有 101 个导出（0.7.6 只列前 30），含选择状态 store（`K`/`J`/`L`：selectionScope/rowSelection）与 `Kt`（从 `gi().value.path` 取 rootPath）——params store 与 openAppFromCommand 提供者可能在后 71 个导出中。
+  - ALLFileManager.App 中 `t(_t.AllFileManager, C.AllFiles, {params:{...e, path}})` 的 `e` 来自 `c().value`（当前 params store），说明 store 值会被整体展开回 params，但是否透传额外字段未确认。
+- **0.7.7 链路追踪版（本轮）**：
+  - **⑮ `traceForensics()`** 六个阶段：① selectedPath 超宽上下文（±2500×2，覆盖 Ft 定义之后的消费点）；② `Ft` 调用点（`\bFt\b` ±300×8，找触发源是事件订阅/props/命令）；③ chunk import 映射（解析 `import{X as B}from` 语句，输出「源 chunk 导出名→本地名」前 80 条，把 `B`/`gi`/`wf` 等压缩名映射回可导入的导出）；④ 主 bundle `openAppFromCommand` 定义（±700×3）与 `selectedPath` 计数；⑤ RuntimeProvider 第 31–101 个导出（dumpModule 支持偏移）；⑥ 路由 chunk `_...all_-*.js` 的 params 读取/selectedPath/setValue/路由钩子（±500×3）。
+  - **⑭ 增强**：chunk 名填 `main` 时改用宿主主模块（getHostModule），可直接调用主 bundle 导出。
+  - **验证**：node 语法、DOM id 对账（missing none）、probe acts 全有 handler；playwright mock 冒烟通过——⑮ 六阶段输出齐全（Ft 调用点含事件订阅与 props 两种形态、import 映射 `X→B, Y→gi, Z→wf` 正确、RuntimeProvider 偏移列出 31–40 且不含前 30、路由 chunk params 命中）；⑭ main 调用自动模板并真实送达 mock 跳转函数。`go vet` / `go test -count=1` 全绿。
+  - **产物**：`dist/fnFastSearch-0.7.7-x86.fpk`（4,918,927 字节，SHA-256 `73C492B53580F5BC89C3DBD89427337DDE73AC1D02364D0DE2C2316111BC8829`）；包内校验：x86-64 ELF、manifest 0.7.7、micro_app=true、9 个 cmd 脚本 0755+LF 无 BOM、二进制含 0.7.7 追踪标记。
+  - **状态**：取证包，未提交、未推送、未发布；待真机⑮回传后判定 Ft 触发源与可调用跳转函数，再定稿。
+- **0.7.7 真机取证结论（fnOS 1.2.1202，决定性进展）**：
+  - **`gQ`（openAppFromCommand 底层）真身**：`gQ=(...e)=>{let t=typeof e[e.length-1]=="object"?e.pop():{}; if(e.length===4){t.params=JSON.parse(e.pop())} mQ.emit(pQ.open, e.map(encodeURIComponent).join("/"), t)}`——跳转只是往 `mQ` 总线发 `open` 事件，params 原样携带；`yQ=()=>({appCommand:mQ, openAppFromCommand:gQ, openAppFromAnchor:hQ, onCommand, offCommand})`。
+  - **`openAppFromAnchor`（hQ）接受 URL 字符串**：解析路径段 + `searchParams` 全量转 `params` 后 emit。**import 映射实锤其主 bundle 导出名为 `ws`**（FileManager.App 内 `ws→fi`，用法 `fi("trim.app-center/…?fileTypes=…")`）——可直接外部调用，无需再逆向。
+  - FileManager.App 的 import 映射完整拿到：`Ds→Nt`、`zs→yi`、`Js→z`、`Es→Lt`（preview 跳转）、`kl→U`（命令枚举）等；`wf`/`J` 为 chunk 本地函数。
+  - 路由 chunk `_...all_-C-pQrzTo.js`（2,833 字符）params/selectedPath/setValue/路由钩子全部零命中——它只是懒加载包装，params→store 同步在别处；**FileManager 侧仍无任何 `params.selectedPath` 读取**。
+  - Ft 调用点 ±300×8 混入另一组件的同名 `Ft=Re(w)`（列视图会话），定位 Ft 的消费点未露出，需全量 18 处。
+  - RuntimeProvider 31–101 导出已列：含选择状态 reducer（`st`）、列会话（`at`/`ot`）、`Wt`（从 `gi().value.key` 判 tab）等，无直接可用的外部定位入口。
+- **0.7.8 实证跳转版（本轮）**：
+  - **⑯ `probeAnchor()`（关键实证）**：优先取主模块导出 `ws`（源码含 `searchParams` 校验），找不到则按「searchParams+emit」特征扫描；URL 留空自动生成模板 `trim.file-manager/my-files?key=my-files&path=<父目录去斜杠编码>&selectedPath=<文件去斜杠编码>` 并回填输入框，可改参数名（select/file/name/selected）重试；调用后提示观察「是否打开父目录、目标文件是否选中高亮」。
+  - **⑰ `probeNavScan()`**：按特征扫主 bundle 跳转相关导出（`openAppFromCommand|appCommand` / `searchParams+emit` / `encodeURIComponent+emit+JSON.parse`，命中≤20、源码≤500 字符）；输出命令枚举 `U`（导出名 kl，0.7.7 映射实锤）；Ft 全量调用点（`\bFt\b` 18×±200）。
+  - **验证**：node 语法、DOM id 对账（missing none）、probe acts 全有 handler；playwright mock 冒烟通过——⑯ 模板 URL 编码正确、mock ws 收到 params{key,path,selectedPath}、观察提示输出；⑰ 命中 ws/gQ 特征/yQ 特征三类导出、命令枚举含 LocateFile、Ft 全量阶段输出正常。`go vet` / `go test -count=1` 全绿。
+  - **产物**：`dist/fnFastSearch-0.7.8-x86.fpk`（4,919,973 字节，SHA-256 `FFB629E8BD57A6B416E213F47B15965D7E337A94ABDF797DACC1055EF7527A80`）；包内校验：x86-64 ELF、manifest 0.7.8、micro_app=true、9 个 cmd 脚本 0755+LF 无 BOM、二进制含 0.7.8 实证标记。
+  - **状态**：取证包，未提交、未推送、未发布。⑯ 是最终判定实验：若选中→用 ws(anchor URL) 定稿；若不选中→结合⑰的 Ft 消费点与命令枚举判定是否存在外部定位入口，否则回落交互分层（单击定位目录 + 双击 openFile + 详情 showFileDetails）。
+- **0.7.8 真机实证结论（fnOS 1.2.1202，逆向收尾）**：
+  - ⑯ 直接调 `ws`（openAppFromAnchor）带 `selectedPath` 跳转：**只打开父目录，目标文件未选中**——anchor URL 的 query 虽全量转 params，但 FileManager 侧无任何消费点，实证不选中。
+  - ⑰ 实锤 `Ft` 身份：`Vf({action:e,…,open:Mt,openContainingFolder:Ft,showFileDetails:lt,…})`——**Ft 就是内部右键/动作菜单「打开所在文件夹」的处理器**，只对应用内已选中文件项触发，无法从外部携带任意路径调用；含 selectedPath 的组件属 AppShareFiles tab 视图。
+  - 命令枚举 `U`（导出名 kl）全量 40 项逐一核对：**无 Locate/Reveal/OpenContainingFolder 类命令**，外部可发命令恰好就是官方 SDK 已封装的那些。
+  - **结论性判定：飞牛当前版本不存在「打开目录并选中高亮文件」的外部入口**，继续逆向无收益；按用户确认回落交互分层定稿。
+- **0.8.0 交互定稿（2026-12-10，用户确认「单击定位 + 双击打开」方案）**：
+  - **交互**：文件结果单击→延迟 250ms 打开所在目录（给双击让路）；双击→取消单击定时器、官方 `openFile` 直接打开/预览；行内新增「打开/详情」按钮（`openFile` / `showFileDetails([path])`，移动端无双击的等效入口）；文件夹单击打开自身。打开文件失败回退打开所在目录；目录打开失败回退旧 Ds 接口（与 0.7.3 一致）。
+  - **实现**：结果行改 5 列网格（名称/路径/大小/修改时间/操作），表头同步；移动端操作列并入首行右侧；行 `user-select:none` 避免双击选中文本；状态栏提示「单击定位 / 双击打开」。
+  - **清理**：探测面板 HTML/CSS、全部取证函数（①–⑰、枚举识别、chunk 导入、import 映射、bundle 抓取等约 28.5KB 代码）与 `?probe=1` 入口整段移除；仅保留 `hostMainSrc`（getHostModule 依赖）与官方 SDK/Ds 回退链路。
+  - **验证**：node 语法、DOM id 对账（98 个静态引用 missing none）、取证残留零命中；playwright mock 冒烟 8 项全过、0 控制台错误（单击 120ms 未触发/250ms 后开父目录、双击仅 openFile 无目录跳转、双击不选中文本、打开/详情按钮直达、文件夹单击即开、SDK 失败回退提示、移动端按钮可见可用）；`go vet` / `go test -count=1` 全绿。
+  - **产物**：`dist/fnFastSearch-0.8.0-x86.fpk`（4,908,861 字节，SHA-256 `5D72531EC34D5DD91695E464BE6713CF20CA5DEA805354F19CE61627E66E519C`）；包内校验：x86-64 ELF、manifest 0.8.0、micro_app=true、os_min 1.2.0、9 个 cmd 脚本 0755+LF 无 BOM、内嵌 www 含 0.8.0 交互标记且取证标记零残留、ui url 不变。
+  - **状态**：定稿包，本地交付；是否提交/推送 GitHub、创建 Release 待用户确认。
+
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
 - plocate（trigram 倒排先例）、Everything（交互标杆）
