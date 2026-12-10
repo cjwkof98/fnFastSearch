@@ -220,7 +220,7 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
   - **清理**：探测面板 HTML/CSS、全部取证函数（①–⑰、枚举识别、chunk 导入、import 映射、bundle 抓取等约 28.5KB 代码）与 `?probe=1` 入口整段移除；仅保留 `hostMainSrc`（getHostModule 依赖）与官方 SDK/Ds 回退链路。
   - **验证**：node 语法、DOM id 对账（98 个静态引用 missing none）、取证残留零命中；playwright mock 冒烟 8 项全过、0 控制台错误（单击 120ms 未触发/250ms 后开父目录、双击仅 openFile 无目录跳转、双击不选中文本、打开/详情按钮直达、文件夹单击即开、SDK 失败回退提示、移动端按钮可见可用）；`go vet` / `go test -count=1` 全绿。
   - **产物**：`dist/fnFastSearch-0.8.0-x86.fpk`（4,908,861 字节，SHA-256 `5D72531EC34D5DD91695E464BE6713CF20CA5DEA805354F19CE61627E66E519C`）；包内校验：x86-64 ELF、manifest 0.8.0、micro_app=true、os_min 1.2.0、9 个 cmd 脚本 0755+LF 无 BOM、内嵌 www 含 0.8.0 交互标记且取证标记零残留、ui url 不变。
-  - **状态**：定稿包，本地交付；是否提交/推送 GitHub、创建 Release 待用户确认。
+  - **状态**：已发布（2026-12-10，用户确认）。提交 `57568f0`（rebase 到远端许可证变更 `4e89912` Apache-2.0→GPL-3.0 之上；4 个图标为用户未提交改动，stash 保护后已恢复）推送 main；Release v0.8.0（id 476706370）指向同一提交，附件 state=uploaded、平台 digest 与本地 SHA-256 一致；发布前隐私扫描零命中。新交互真机装机复验待做。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
