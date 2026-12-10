@@ -144,11 +144,15 @@ body{
 .szcell,.mtcell{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .szcell{color:var(--sub);font-size:12px;text-align:right;white-space:nowrap;grid-area:sz}
 .mtcell{color:var(--sub);font-size:12px;white-space:nowrap;grid-area:mt}
-/* v0.8.0 行内操作：打开 / 详情（移动端无双击，按钮是等效入口） */
+/* v0.8.0 行内操作：打开 / 详情；v0.8.1 改为悬停该行时显示（占位不变，避免行宽跳动） */
 .opcell{display:flex;align-items:center;gap:6px;grid-area:op;justify-content:flex-end}
 .opbtn{height:24px;padding:0 9px;border:1px solid #d7dee9;border-radius:6px;background:#fff;
-  color:var(--sub);font-size:11.5px;cursor:pointer;white-space:nowrap;flex:none}
+  color:var(--sub);font-size:11.5px;cursor:pointer;white-space:nowrap;flex:none;
+  opacity:0;visibility:hidden;transition:opacity .12s}
+.row:hover .opbtn,.row:focus-within .opbtn{opacity:1;visibility:visible}
 .opbtn:hover{border-color:var(--accent);color:var(--accent);background:#f0f5ff}
+/* 触屏设备（无 hover）：按钮常显，保留移动端等效入口 */
+@media (hover:none){.opbtn{opacity:1;visibility:visible}}
 .morebtn{
   display:block;margin:12px auto;padding:6px 24px;border:1px solid var(--line);background:#fff;
   border-radius:8px;color:var(--sub);cursor:pointer;font-size:12.5px;
@@ -389,7 +393,7 @@ h4.sec:first-of-type{margin-top:0}
     height:auto;padding:8px 6px 8px 2px;row-gap:3px;
   }
   .opcell{gap:5px}
-  .opbtn{height:26px;padding:0 8px}
+  .opbtn{height:26px;padding:0 8px;opacity:1;visibility:visible}
   .namecell{grid-area:nm;min-width:0}
   .pathcell{grid-area:pt;font-size:11.5px;opacity:.85}
   .szcell{grid-area:sz;font-size:11.5px}
@@ -431,7 +435,7 @@ h4.sec:first-of-type{margin-top:0}
   <div class="top">
     <div class="logo">S</div>
     <b>fnFastSearch 文件秒搜</b>
-    <span class="ver" id="ver">v0.8.0</span>
+    <span class="ver" id="ver">v0.8.1</span>
     <div class="spacer"></div>
     <div class="iconwrap">
       <button class="iconbtn" id="setbtn" title="设置">
