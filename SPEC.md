@@ -225,7 +225,7 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
   - **改动**：`.opbtn` 默认 `opacity:0;visibility:hidden`（保留占位，行宽不跳动），`.row:hover`/`.row:focus-within` 时显示；`@media (hover:none)` 触屏设备与 ≤720px 窄屏常显，保住移动端等效入口。纯 CSS，交互逻辑不变。
   - **验证**：node 语法通过；playwright 冒烟 6 项全过、0 控制台错误（默认隐藏、悬停显示且 opcell/namecell 宽度不变、移开复隐、悬停点击 openFile 回归、键盘聚焦可见、移动端常显）；`go vet`/`go test -count=1` 全绿。
   - **产物**：`dist/fnFastSearch-0.8.1-x86.fpk`（4,908,933 字节，SHA-256 `10C84B57AF4FE3213291DBAA990747ED486ADBA5CD1742A855F2EC7AB3AE97E8`）；包内校验：x86-64 ELF、manifest 0.8.1、micro_app=true、9 脚本 0755+LF 无 BOM、内嵌 www 含悬停标记、ui url 不变。
-  - **状态**：本地交付；是否提交/推送/发布待用户确认。
+  - **状态**：已发布（2026-12-10，用户确认）。提交 `f06145a` 推送 main；Release v0.8.1（id 476716172）指向同一提交，附件 state=uploaded、平台 digest 与本地 SHA-256 一致；发布前隐私扫描零命中。真机装机复验待做。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
