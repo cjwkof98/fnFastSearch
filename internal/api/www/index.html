@@ -319,12 +319,16 @@ h4.sec:first-of-type{margin-top:0}
 .htable .mod{color:#d97706}
 .tscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 
-/* ====== 嵌入模式（fnOS 桌面同源 iframe）：隐藏自身顶栏，避免与 fnOS 窗口标题栏两层 ====== */
-.app.embedded .top{display:none}
-.app.embedded .searchzone{padding-top:10px}
+/* ====== 嵌入模式（fnOS 客户端内同源 iframe）====== */
+/* 桌面端（鼠标设备）客户端自带窗口标题栏：隐藏自身顶栏避免双层，行内补一个设置按钮；
+   移动端（飞牛App WebView，触屏设备）客户端无等效标题栏：保留自身顶栏（标题/版本/设置入口） */
+@media (hover:hover){
+  .app.embedded .top{display:none}
+  .app.embedded .searchzone{padding-top:10px}
+  .app.embedded .setbtn2{display:flex}
+}
 .setbtn2{display:none;flex:none;width:40px;height:40px;border:1px solid #d7dee9;border-radius:7px;background:#fff;color:var(--sub);cursor:pointer;align-items:center;justify-content:center}
 .setbtn2:hover{border-color:var(--accent);color:var(--accent);background:#f0f5ff}
-.app.embedded .setbtn2{display:flex}
 
 /* toast */
 .toast{position:fixed;bottom:52px;left:50%;transform:translateX(-50%);
@@ -436,7 +440,7 @@ h4.sec:first-of-type{margin-top:0}
   <div class="top">
     <div class="logo">S</div>
     <b>fnFastSearch 文件秒搜</b>
-    <span class="ver" id="ver">v0.8.2</span>
+    <span class="ver" id="ver">v0.8.3</span>
     <div class="spacer"></div>
     <div class="iconwrap">
       <button class="iconbtn" id="setbtn" title="设置">
@@ -1767,7 +1771,7 @@ syncStatus();
 loadStats();
 loadSettings();             // 运行时设置（侧栏/排除/调度），失败时兜底默认
 setEmbedded(detectEmbedded());
-$("ver2").textContent = $("ver").textContent;   // 内嵌模式顶栏隐藏，版本号在状态栏兼容显示
+$("ver2").textContent = $("ver").textContent;   // 桌面内嵌顶栏隐藏时由状态栏显示版本号；移动端顶栏保留，两处一致
 loadFacets();               // 初始：全库分布计数（不执行查询）
 $("list").innerHTML = `<div class="empty"><div class="big">🔍</div>
   <div class="t1">输入关键词，点击「搜索」开始查找</div>
