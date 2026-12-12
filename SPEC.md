@@ -229,9 +229,16 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
 - **0.8.2 版本号状态栏常显（2026-12-10，用户反馈「界面看不到版本号」）**：
   - **原因**：版本号原只在顶栏（`#ver`），飞牛桌面内嵌模式为免双层标题栏隐藏整个顶栏（`.app.embedded .top{display:none}`），故看不到。
   - **改动**：底部状态栏右侧新增 `#ver2`（`.verline`，11.5px 弱化色），初始化时从 `#ver` 同步文本，单一版本源；独立模式顶栏版本号保留。移动端 kbdline 隐藏但 verline 不受影响。
+  - **移动端顶栏保留（2026-12-12，用户反馈「飞牛App WebView 无客户端标题栏，与桌面情况不同」）**：`.app.embedded .top` 隐藏、`.app.embedded .setbtn2` 显示与 `.app.embedded .searchzone` 顶距调整全部移入 `@media (hover:hover)`——仅桌面（鼠标设备）隐藏顶栏避免双层并显示行内设置按钮；移动端（触屏设备）内嵌保留自身顶栏（标题/版本/设置），无双设置按钮。playwright 三场景验证：桌面内嵌顶栏隐藏且 setbtn2 显示、触屏内嵌（390×844 hasTouch）顶栏显示 42px 且 setbtn2 隐藏、独立模式顶栏显示。此改动未提交：GitHub v0.8.2 已发布为旧行为，本改动随商店首发入库对齐。
   - **验证**：node 语法、DOM id 对账（missing none）；playwright 冒烟 3 项全过、0 控制台错误（内嵌模式顶栏隐藏而 ver2 可见、独立模式两处一致、移动端可见）；`go vet`/`go test -count=1` 全绿。
   - **产物**：`dist/fnFastSearch-0.8.2-x86.fpk`（4,909,193 字节，SHA-256 `CAABB81DA41A0B054FFB02D6AD97419B4F45D7FCD1A2EA9BBB505451CF9367F7`）；包内校验：x86-64 ELF、manifest 0.8.2、micro_app=true、9 脚本 0755+LF 无 BOM、内嵌 www 含 ver2 标记、ui url 不变。
   - **状态**：已发布（2026-12-10，用户确认）。提交 `aa4a8fd` 推送 main；Release v0.8.2（id 476748480）指向同一提交，附件 state=uploaded、平台 digest 与本地 SHA-256 一致；发布前隐私扫描零命中。真机装机复验待做。
+- **0.8.3 移动端内嵌保留顶栏 + 商店首发准备（2026-12-12）**：
+  - **改动**：manifest version=0.8.3；changelog 定稿为单条用户文案（0.8.2+0.8.1+移动端顶栏合并，166 字）；顶栏显示规则按 0.8.2 补充条目（`@media (hover:hover)` 桌面隐藏、触屏保留）；main.go 版本注释同步。
+  - **背景**：开发者证书已配置（私钥存本机独立目录、不进仓库不进包；fnOS App Center CA 签发，有效期 2026-12-12 至 2027-12-12，已 fnpack cert import）；Windows 签名构建不跑 fpkfix（实证其重打 app.tgz/改写 manifest 会破坏内容哈希）；开发者中心已接受签名包上传（签名与包名归属校验通过，应用条目包名=fnFastSearch）。
+  - **验证**：playwright 三场景（桌面内嵌顶栏隐藏且 setbtn2 显示、触屏内嵌 390×844 顶栏显示 42px 且 setbtn2 隐藏、独立模式顶栏显示）；`go vet`/`go test -count=1` 全绿；包内 manifest 0.8.3、二进制含 v0.8.3 与 hover:hover 规则、16/16 内容哈希与证书指纹一致。
+  - **产物**：`dist/fnFastSearch-0.8.3-x86-signed.fpk`（4,909,445 字节，SHA-256 `706C9C52EC576B55C0C16B5B28FF200CE5485F97CBC815BBF016F50199FEF0B7`）；版本号递增，可直接覆盖升级 0.8.2。
+  - **状态**：本地交付。商店上传（删 0.8.2 预览版本后传 0.8.3）、NAS 真机安装复验（安全校验 + 应用运行 + 移动端顶栏）、审核提交与发布待用户操作；manifest/index.html/main.go/SPEC 改动未提交，GitHub 发版与提交待用户确认。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
