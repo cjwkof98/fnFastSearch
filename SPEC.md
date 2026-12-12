@@ -239,9 +239,31 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
   - **验证**：playwright 三场景（桌面内嵌顶栏隐藏且 setbtn2 显示、触屏内嵌 390×844 顶栏显示 42px 且 setbtn2 隐藏、独立模式顶栏显示）；`go vet`/`go test -count=1` 全绿；包内 manifest 0.8.3、二进制含 v0.8.3 与 hover:hover 规则、16/16 内容哈希与证书指纹一致。
   - **产物**：`dist/fnFastSearch-0.8.3-x86-signed.fpk`（4,909,445 字节，SHA-256 `706C9C52EC576B55C0C16B5B28FF200CE5485F97CBC815BBF016F50199FEF0B7`）；版本号递增，可直接覆盖升级 0.8.2。
   - **状态**：本地交付。商店上传（删 0.8.2 预览版本后传 0.8.3）、NAS 真机安装复验（安全校验 + 应用运行 + 移动端顶栏）、审核提交与发布待用户操作；manifest/index.html/main.go/SPEC 改动未提交，GitHub 发版与提交待用户确认。
+- **0.8.5 移动端内嵌状态栏/悬浮胶囊避让（2026-12-12，用户真机截图对照飞牛官方应用诊断）**：
+  - **原因（真机实测，1008×2208 截图）**：飞牛App 以沉浸式 WebView 打开第三方应用，内容从 y=0 起步——标题行占屏 0→5.6% 与系统状态栏 0→5.6% 完全重叠（顶栏从未处理顶部安全区，底部有 env(safe-area-inset-bottom) 顶部漏）；客户端不为第三方应用画标题栏、只给右上悬浮胶囊（更多/关闭），实测占屏 7.0→11.2%、右缘 95.5%（约 87×35 CSS px、右距约 17px），压在搜索输入行与蓝色搜索按钮上半部。官方应用由客户端画完整标题栏（返回+居中标题+胶囊）故无此问题。
+  - **改动**：`@media (hover:none)` 内新增三条——`.app.embedded{padding-top:max(env(safe-area-inset-top,0px),48px)}`（env 失效 48px 兜底，实测状态栏 47px）、`.app.embedded .top{padding-right:112px}`（胶囊避让，胶囊浮于顶栏右端空白区，等价官方「标题+胶囊」布局）、`.app.embedded .status .verline{display:none}`（顶栏可见后状态栏版本号去重）。桌面内嵌、手机浏览器直开不受影响；版本 0.8.3→0.8.5（跳过 0.8.4，用户指定）。
+  - **验证**：playwright 三场景（触屏内嵌 appPaddingTop 48px、topRectTop 48、paddingRight 112px、verline 隐藏、setbtn2 隐藏；桌面内嵌与独立模式各计算值与 0.8.3 完全一致）；`go vet`/`go test` 全绿；包内二进制含三条新规则、16/16 内容哈希与证书指纹一致。
+  - **产物**：`dist/fnFastSearch-0.8.5-x86-signed.fpk`（4,909,952 字节，SHA-256 `A8538FA82169EBD2E71B4B1550A5AF09137B395CACC46640807CC8F4B336E681`）；changelog 追加移动端避让说明（共 254 字）。
+   - **状态**：本地交付。真机复验（飞牛App 内顶栏避开状态栏、胶囊浮于顶栏留白区、无遮挡）、商店删 0.8.3 预览传 0.8.5、提交推送与 GitHub 发版待用户操作。
+- **0.8.6 移动端 WebUI 容器修正（2026-12-12，用户要求参考玄览等开源飞牛应用设置）**：
+   - **复核**：最新真机截图 1216×2640 的本地像素分析显示，顶部状态栏区域 y=0–160 几乎全白且暗色像素为 0，强烈指向状态栏白底白字不可读；y=160–320 已出现标题文字暗色像素，说明 0.8.5 的内容下移部分生效，但未解决容器异常。官方《应用入口》明确：`feature.app` 仅飞牛App 1.36.0+ 生效；`navigationStyle=custom` 隐藏默认导航栏内容和后退按钮，仅保留右上角菜单；`navigationBarTextStyle=white` 使用白色状态栏前景。玄览（magicindex/ArcaneVision）的 `pkg/ui/config` 只有入口信息、无 `feature.app`，使用默认原生导航栏。
+   - **原因**：项目初始 `app/ui/config` 即包含 `navigationStyle=custom` 与 `navigationBarTextStyle=white`，并非 0.8.5 新增；前者使应用依赖自绘顶栏，后者与白色背景叠加造成状态栏不可读。0.8.5 的 CSS 避让只能缓解重叠，不能修正宿主容器设置。
+   - **改动**：删除 `feature.app` 整块，保留 `/app/fnFastSearch/?embed=1` 与 `allUsers=true`，回到飞牛App 默认原生导航栏；内嵌模式不再区分桌面与触屏，统一 `.app.embedded .top{display:none}`、`.app.embedded .searchzone{padding-top:10px}`、`.app.embedded .setbtn2{display:flex}`；删除 0.8.5 的 48px 顶部兜底、112px 右避让和状态栏版本号隐藏规则。独立浏览器仍保留自绘顶栏；内嵌底部版本号常显；manifest、页面版本号与 main.go 注释同步至 0.8.6，0.8.3/0.8.5 的移动端内嵌自绘顶栏策略废止。
+   - **验证**：`go vet ./...`、`go test -count=1 ./...` 全绿；playwright 三场景通过——触屏内嵌 `embedded=true`、额外顶距 0、自绘顶栏隐藏、行内设置按钮与底部 v0.8.6 显示，桌面内嵌结果一致，触屏独立模式保留自绘顶栏且隐藏行内设置按钮；包内 `ui/config` 不含 `feature.app`、入口 URL 不变，二进制含 v0.8.6 与新规则且旧 48px 规则移除，16/16 内容哈希与证书 DER 指纹一致。
+   - **产物**：`dist/fnFastSearch-0.8.6-x86-signed.fpk`（4,910,015 字节，SHA-256 `C2E35302DC65EBDC9D9ED7FF158D4E9A062DD5755F56535520DC533F6B904105`）。
+   - **状态**：本地构建与模拟验证完成，真机问题尚不能视为已解决。覆盖安装后复验原生标题/返回、状态栏可读性、无双标题栏或遮挡、行内设置按钮和底部 v0.8.6；商店预览包替换、Git 提交推送与 Release 均待用户明确指示。
+
+- **0.8.7 移动端排版与系统深色模式（2026-12-12）**：
+   - **改动**：主界面新增浅色/深色表面变量，使用 `prefers-color-scheme` 跟随系统，保留文件秒搜蓝色识别且不增加常驻主题按钮；覆盖搜索区、筛选菜单、结果、状态、告警及设置弹窗。移动端搜索/搜索按钮/行内设置按钮统一 46px，筛选 chips 32px，结果改为名称+大小、完整路径、修改时间+操作的卡片式三层布局，操作按钮 30px，底部状态栏收敛并隐藏最近索引；设置弹窗适配窄屏、横向页签与表单单列。操作按钮绝对定位时使用 `grid-area:auto`，避免 Grid 区域导致位置偏高。
+   - **验证**：前端 JS 语法、`go vet ./...`、`go test -count=1 ./...` 全绿；Playwright 六场景通过——320/390 手机浅色与深色、内嵌与独立、1280 桌面浅色与深色，均无横向溢出、无按钮越界或文字重叠、无脚本错误；搜索、清空、筛选、排序、设置页签和桌面悬停按钮通过；名称/次要文字/主按钮关键对比度最低 4.55:1。
+   - **构建与包校验**：Windows fnpack 1.3.4 候选包的生命周期脚本及二进制为 0666，已隔离且未交付；最终包改用用户授权的 NAS 独立临时目录与官方 Linux fnpack 1.3.4 签名构建，显式指定签名材料，不修改 NAS 全局证书配置。包内 16/16 内容哈希一致，9 个外层生命周期脚本与主程序均 0755、脚本 LF 且无 BOM；主程序与本机构建逐字节一致，manifest=0.8.7，内嵌 v0.8.7、深色主题及移动按钮修正均存在，`ui/config` 无 `feature.app`、原生导航入口不变，开发者证书 DER 指纹匹配。随后按用户要求调整 changelog（去除比较表述、改用 <br> 分行），在本地按同一签名输入格式重签，app.tgz 与二进制保持不变。
+   - **产物**：`dist/fnFastSearch-0.8.7-x86-signed.fpk`（4,910,974 字节，SHA-256 `4F9B51C2E2D6C7362C707DC9CC9D9F202ECADA45106401C4A472E73DEC861BB3`）。
+   - **状态**：本地构建与模拟验证完成。真机覆盖安装后复验系统明暗切换、移动端结果卡片与操作按钮、设置弹窗、飞牛App 原生标题/返回与状态栏可读性；商店预览包替换、Git 提交推送与 Release 均待用户明确指示。
 
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
 - plocate（trigram 倒排先例）、Everything（交互标杆）
+- 飞牛开发者文档《应用入口》：https://developer.fnnas.com/docs/core-concepts/app-entry/index.md
+- 玄览 / Arcane Vision（magicindex/ArcaneVision）：https://github.com/magicindex/ArcaneVision ，对比 `pkg/ui/config` 与 `pkg/manifest.in`
 
 > AI生成
