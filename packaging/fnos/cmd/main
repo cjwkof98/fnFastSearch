@@ -5,7 +5,6 @@ set -u
 
 APPDEST="${TRIM_APPDEST:-/var/apps/fnFastSearch/target}"
 PKGVAR="${TRIM_PKGVAR:-$(dirname "$APPDEST")/var}"
-PORT="${TRIM_SERVICE_PORT:-18099}"
 ERRLOG="${TRIM_TEMP_LOGFILE:-/dev/null}"
 
 BIN="$APPDEST/bin/fnsearch"
@@ -34,8 +33,8 @@ case "${1:-}" in
     # -roots auto：优先使用用户在应用设置中授权的目录（TRIM_DATA_ACCESSIBLE_PATHS），
     # 未授权时回退到自动探测 fnOS 用户空间（/vol*/数字开头目录）。
     # -sock：统一网关入口（同域 HTTPS 转发，避免桌面 iframe 混合内容白屏）；
-    # TCP 保留供直连调试与 checkport 探活。
-    nohup "$BIN" -db "$DB" -addr "0.0.0.0:$PORT" -sock "$SOCK" -roots auto >> "$LOG" 2>&1 &
+    # 不再监听 TCP，杜绝绕过网关直连的未鉴权访问。
+    nohup "$BIN" -db "$DB" -addr "" -sock "$SOCK" -roots auto >> "$LOG" 2>&1 &
     echo $! > "$PIDFILE"
     sleep 1
     if ! running; then

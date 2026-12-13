@@ -48,3 +48,40 @@ func TestQueryFromRequestWithTotal(t *testing.T) {
 		t.Error("默认请求仍应返回精确总数")
 	}
 }
+
+func TestRequireGatewayUserMissingHeader(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/stats", nil)
+	requireGatewayUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("未携带网关用户头时不应进入业务处理器")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("缺少 X-Trim-Userid 应返回 401，实际 %d", rec.Code)
+	}
+}
+
+func TestRequireGatewayUserNonAdminPostSettings(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/settings", nil)
+	req.Header.Set("X-Trim-Userid", "1000")
+	req.Header.Set("X-Trim-Isadmin", "false")
+	requireGatewayUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("非管理员不应能修改设置")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("非管理员 POST /api/settings 应返回 403，实际 %d", rec.Code)
+	}
+}
+
+func TestRequireGatewayUserAdminAllowed(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/settings", nil)
+	req.Header.Set("X-Trim-Userid", "1000")
+	req.Header.Set("X-Trim-Isadmin", "true")
+	requireGatewayUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("管理员应能通过鉴权，实际 %d", rec.Code)
+	}
+}

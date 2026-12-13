@@ -64,7 +64,40 @@ func (s *Server) Handler() http.Handler {
 
 	sub, _ := fs.Sub(webFiles, "www")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
-	return stripGatewayPrefix(mux)
+	return stripGatewayPrefix(requireGatewayUser(mux))
+}
+
+// requireGatewayUser 统一网关鉴权中间件：
+// 1. 所有请求必须携带网关转发的 X-Trim-Userid，未登录/直连请求一律 401；
+// 2. 修改设置、触发扫描、停止性能采样等管理动作要求 X-Trim-Isadmin=true，非管理员 403。
+// 网关本身已校验 NAS 登录态；这里再补一层业务侧最小权限，防止绕过网关直连。
+func requireGatewayUser(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Trim-Userid")) == "" {
+			http.Error(w, "未登录或缺少网关用户信息", http.StatusUnauthorized)
+			return
+		}
+		if requiresAdmin(r) && !isGatewayAdmin(r) {
+			http.Error(w, "需要管理员权限", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func isGatewayAdmin(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Trim-Isadmin")), "true")
+}
+
+func requiresAdmin(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch r.URL.Path {
+	case "/api/settings", "/api/scan", "/api/metrics/stop":
+		return true
+	}
+	return false
 }
 
 // stripGatewayPrefix 剥离 fnOS 统一网关保留的路径前缀：

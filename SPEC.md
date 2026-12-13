@@ -260,6 +260,13 @@ curl 'http://nas:8099/api/search?q=file:size:>1gb%20dm:>2026-01-01&sort=-mtime'
    - **产物**：`dist/fnFastSearch-0.8.7-x86-signed.fpk`（4,910,974 字节，SHA-256 `4F9B51C2E2D6C7362C707DC9CC9D9F202ECADA45106401C4A472E73DEC861BB3`）。
    - **状态**：本地构建与模拟验证完成。真机覆盖安装后复验系统明暗切换、移动端结果卡片与操作按钮、设置弹窗、飞牛App 原生标题/返回与状态栏可读性；商店预览包替换、Git 提交推送与 Release 均待用户明确指示。
 
+- **0.8.8 接口鉴权与直连入口关闭（2026-12-13）**：
+   - **审核问题**：应用直连 18099 端口未做访问鉴权，局域网未登录请求可检索用户文件名及完整路径、读取索引配置，并通过 `POST /api/settings` 修改设置。
+   - **改动**：`cmd/main` 不再监听 TCP（`-addr ""`），仅保留统一网关 unix socket；manifest 移除 `service_port` 并置 `checkport=false`。`internal/api` 新增 `requireGatewayUser` 中间件：所有请求必须携带网关转发的 `X-Trim-Userid`，否则 401；`POST /api/settings`、`POST /api/scan`、`POST /api/metrics/stop` 要求 `X-Trim-Isadmin=true`，否则 403。前端版本号与主程序注释同步至 0.8.8。
+   - **验证**：`go fmt`、`go vet ./...`、`go test -count=1 ./...` 全绿；新增鉴权单测覆盖缺用户头 401、非管理员改设置 403、管理员放行；包校验 16/16 内容哈希一致、签名验证通过、外层 23 项/内层 10 项权限正确（脚本与主程序 0755），二进制含 `v0.8.8`、`X-Trim-Userid`、`X-Trim-Isadmin` 标记，`cmd/main` 不含 `0.0.0.0`/`18099` 且为 LF 无 CR。
+   - **产物**：`dist/fnFastSearch-0.8.8-x86-signed.fpk`（4,874,948 字节，SHA-256 `375C6B733A21FF09001D63C843C19EEFE13BCFF7360C201FB18B639363C68E27`）。
+   - **状态**：本地构建与模拟验证完成，待重新提交商店审核。
+
 ## 出处
 - FSearch 仓库（cboxdoerfer/fsearch）与 wiki《Search-syntax》2026-04 第 14 版：语法与行为规格依据
 - plocate（trigram 倒排先例）、Everything（交互标杆）
